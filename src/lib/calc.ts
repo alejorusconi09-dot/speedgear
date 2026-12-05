@@ -75,9 +75,14 @@ export const saleNet = (s: Sale) => s.total - s.cost - s.mlFees - s.shipping - s
 
 /** Gastos fijos que se repiten todos los meses (sin las facturas de cada cierre). */
 export const businessExpenses = (ex: Expense[]) =>
-  ex.filter((e) => e.type === "Negocio" && !e.cierre).reduce((a, e) => a + e.amount, 0);
+  ex.filter((e) => e.type === "Negocio" && !e.cierre && !e.date).reduce((a, e) => a + e.amount, 0);
 export const personalExpenses = (ex: Expense[]) =>
-  ex.filter((e) => e.type === "Personal" && !e.cierre).reduce((a, e) => a + e.amount, 0);
+  ex.filter((e) => e.type === "Personal" && !e.cierre && !e.date).reduce((a, e) => a + e.amount, 0);
+/** Gastos imprevistos reales (con fecha) dentro del rango. */
+export const unexpectedIn = (ex: Expense[], from: string, to: string) => ex.filter((e) => e.date && e.date >= from && e.date <= to);
+/** Reserva mensual para imprevistos: los gastos fijos de "imprevistos" y "máquinas y arreglos". */
+export const unexpectedReserve = (ex: Expense[]) =>
+  ex.filter((e) => !e.cierre && !e.date && /imprevist|arreglo|maquina|máquina/i.test(e.name)).reduce((a, e) => a + e.amount, 0);
 /** Facturas de ML (u otros gastos de un cierre puntual) cuyo cierre empieza dentro del rango. */
 export const cierreExpenses = (ex: Expense[], from: string, to: string) =>
   ex.filter((e) => e.cierre && e.cierre >= from && e.cierre <= to).reduce((a, e) => a + e.amount, 0);

@@ -305,7 +305,7 @@ function FacturasML() {
 
 function Gastos() {
   const { expenses: all, save, remove } = useData();
-  const expenses = all.filter((e) => !e.cierre);
+  const expenses = all.filter((e) => !e.cierre && !e.date);
   const upd = (e: Expense, patch: Partial<Expense>) => save("expenses", [{ ...e, ...patch }]);
   return (
     <div className="flex flex-col gap-3">
@@ -422,7 +422,7 @@ export default function Productos() {
     <>
       <PageHeader kicker="Planilla viva · se guarda sola" title="Productos y costos">
         <ImportProducts />
-        <Button variant="ghost" onClick={() => exportWorkbook(products, expenses, params)}>Exportar a Excel</Button>
+        <Button variant="ghost" onClick={() => exportWorkbook(products, expenses.filter((e) => !e.cierre && !e.date), params)}>Exportar a Excel</Button>
         <Button onClick={() => setEditing(blankProduct())}>+ Nuevo producto</Button>
       </PageHeader>
 

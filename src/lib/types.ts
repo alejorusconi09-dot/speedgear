@@ -41,6 +41,9 @@ export type Expense = {
   cierre?: string;
   /** Parte de la factura que es publicidad (Product Ads). */
   ads?: number;
+  /** Gasto imprevisto puntual (pieza de la impresora, electricista, service…): fecha en que lo pagaste. */
+  date?: string;
+  category?: string;
 };
 
 export type Channel = "ml" | "fuera";

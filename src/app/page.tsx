@@ -4,8 +4,9 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useData } from "@/components/DataProvider";
+import { Imprevistos } from "@/components/Imprevistos";
 import { Card, ChannelBadge, Empty, Kpi, PageHeader, Segmented } from "@/components/ui";
-import { businessExpenses, byMonth, cierreAds, cierreExpenses, formatDate, mlResult, money, pct, periodRange, productCost, saleNet, summarize, type Period } from "@/lib/calc";
+import { businessExpenses, byMonth, cierreAds, cierreExpenses, unexpectedIn, unexpectedReserve, formatDate, mlResult, money, pct, periodRange, productCost, saleNet, summarize, type Period } from "@/lib/calc";
 
 const ML = "#2563EB";
 const FUERA = "#EA580C";
@@ -30,7 +31,10 @@ export default function Panel() {
   const fixed = businessExpenses(expenses);
   const fixedForPeriod = fixed * (range.months || Math.max(1, new Set(sales.map((s) => s.date.slice(0, 7))).size));
   const invoices = cierreExpenses(expenses, range.from, range.to);
-  const profit = sum.net - fixedForPeriod - invoices;
+  const nMonths = range.months || Math.max(1, new Set(sales.map((s) => s.date.slice(0, 7))).size);
+  const unexpected = unexpectedIn(expenses, range.from, range.to).reduce((a, e) => a + e.amount, 0);
+  const overReserve = Math.max(0, unexpected - unexpectedReserve(expenses) * nMonths);
+  const profit = sum.net - fixedForPeriod - invoices - overReserve;
   const ads = cierreAds(expenses, range.from, range.to);
   const mlSales = summarize(inRange.filter((s) => s.channel === "ml")).total;
 
@@ -89,7 +93,7 @@ export default function Panel() {
 
       <section aria-label="Indicadores" className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         <Kpi label="Ventas brutas" value={money(sum.total)} hint={`${sum.count} ventas · ${sum.units} unidades`} />
-        <Kpi label="Ganancia del negocio" value={money(profit)} tone={profit >= 0 ? "good" : "bad"} hint={`Después de gastos fijos (${money(fixedForPeriod)})${invoices ? ` y factura ML (${money(invoices)})` : period === "cierre" ? " · falta cargar la factura ML" : ""}`} />
+        <Kpi label="Ganancia del negocio" value={money(profit)} tone={profit >= 0 ? "good" : "bad"} hint={`Después de gastos fijos (${money(fixedForPeriod)})${invoices ? ` y factura ML (${money(invoices)})` : period === "cierre" ? " · falta cargar la factura ML" : ""}${overReserve ? ` · imprevistos de más ${money(overReserve)}` : ""}`} />
         <Kpi label="Margen de contribución" value={sum.total ? pct(sum.margin) : "—"} hint="Tras costos, ML, envíos y publicidad" />
         <Kpi label="Cargos de ML y envíos" value={money(sum.fees + sum.shipping)} hint={sum.total ? pct((sum.fees + sum.shipping) / sum.total) + " de lo vendido" : undefined} />
       </section>
@@ -223,6 +227,8 @@ export default function Panel() {
             </div>
           )}
         </Card>
+
+        <Imprevistos from={range.from} to={range.to} months={nMonths} title={period === "todo" ? "Gastos imprevistos" : `Gastos imprevistos (${formatDate(range.from)} al ${formatDate(range.to)})`} />
       </div>
     </>
   );
