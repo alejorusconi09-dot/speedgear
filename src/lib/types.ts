@@ -24,7 +24,7 @@ export type Product = {
   fixedCost: number | null; // si está, reemplaza al cálculo
   price: number | null; // precio de venta en ML
   directPrice: number | null; // precio de venta por fuera
-  mlItemId: string;
+  mlItemId: string; // una o varias publicaciones MLA separadas por coma
   offersCuotas: boolean;
   freeShipping: boolean;
   active: boolean;
@@ -55,6 +55,10 @@ export type Sale = {
   ads: number; // publicidad atribuida
   payment: string; // medio de pago (ventas por fuera)
   mlOrderId: string | null;
+  mlItemId?: string; // publicación MLA de la venta
+  province?: string; // provincia del comprador
+  taxes?: number; // impuestos y percepciones cobrados en esa venta (incluidos en mlFees)
+  bonus?: number; // descuentos y bonificaciones a tu favor (ya restados de mlFees)
   status: string;
   source: "manual" | "excel" | "api";
   note: string;

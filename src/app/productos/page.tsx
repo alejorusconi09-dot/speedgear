@@ -45,7 +45,7 @@ function ProductEditor({ product, onClose }: { product: Product; onClose: () => 
             <option value="cuadro">Cuadro</option><option value="3d">Impreso 3D</option><option value="otro">Otro</option>
           </select>
         </label>
-        <label className="flex flex-col gap-1.5 text-[13px] font-medium">Publicación ML (MLA…)<input className="fld" value={p.mlItemId} onChange={(e) => set({ mlItemId: e.target.value.trim() })} /></label>
+        <label className="flex flex-col gap-1.5 text-[13px] font-medium">Publicaciones ML (MLA…, separadas por coma)<input className="fld" value={p.mlItemId} onChange={(e) => set({ mlItemId: e.target.value })} /></label>
         <label className="flex flex-col gap-1.5 text-[13px] font-medium">Unidades por venta<NumCell className="fld num" label="Unidades" value={p.units} onCommit={(v) => set({ units: Math.max(1, v ?? 1) })} /></label>
         <label className="flex flex-col gap-1.5 text-[13px] font-medium">Cuadro importado (USD c/u)<NumCell className="fld num" label="Cuadro USD" value={p.frameUsd} onCommit={(v) => set({ frameUsd: v ?? 0 })} /></label>
         <label className="flex flex-col gap-1.5 text-[13px] font-medium">Cuadro en pesos (total)<NumCell className="fld num" label="Cuadro ARS" value={p.frameArs} onCommit={(v) => set({ frameArs: v ?? 0 })} /></label>

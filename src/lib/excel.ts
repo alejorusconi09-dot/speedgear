@@ -2,6 +2,9 @@ import * as XLSX from "xlsx-js-style";
 import { gramCost, mlResult, productCost } from "./calc";
 import type { Expense, Params, Product, Sale } from "./types";
 
+/** "MLA1, MLA2 mla3" → ["MLA1","MLA2","MLA3"] */
+export const mlIds = (s: string) => (s || "").toUpperCase().split(/[\s,;]+/).filter(Boolean);
+
 const norm = (s: unknown) =>
   String(s ?? "")
     .normalize("NFD")
@@ -39,7 +42,7 @@ export function parseNum(v: unknown): number {
   return Number(n) || 0;
 }
 
-type Col = "order" | "date" | "status" | "units" | "income" | "fees" | "shipIncome" | "shipCost" | "refunds" | "total" | "itemId" | "title" | "unitPrice" | "buyer";
+type Col = "order" | "date" | "status" | "units" | "income" | "fees" | "shipIncome" | "shipCost" | "refunds" | "total" | "itemId" | "title" | "unitPrice" | "buyer" | "taxes" | "bonus" | "fixedFee" | "cuotasFee" | "province";
 
 const MATCHERS: [Col, (h: string) => boolean][] = [
   ["order", (h) => h.startsWith("# de venta") || h === "numero de venta" || h === "id de venta" || h === "order id"],
@@ -48,6 +51,10 @@ const MATCHERS: [Col, (h: string) => boolean][] = [
   ["units", (h) => h === "unidades" || h === "cantidad"],
   ["income", (h) => h.startsWith("ingresos por productos")],
   ["fees", (h) => h.startsWith("cargo por venta")],
+  ["fixedFee", (h) => h === "costo fijo"],
+  ["cuotasFee", (h) => h.startsWith("costo por ofrecer cuotas")],
+  ["taxes", (h) => h === "impuestos"],
+  ["bonus", (h) => h.startsWith("descuentos y bonificaciones")],
   ["shipIncome", (h) => h.startsWith("ingresos por envio")],
   ["shipCost", (h) => h.startsWith("costos de envio")],
   ["refunds", (h) => h.startsWith("anulaciones y reembolsos")],
@@ -64,7 +71,7 @@ export type ParseResult = { kind: string; sheet: string; rows: ParsedSale[]; hea
 export async function parseMlSalesFile(file: File, products: Product[], params: Params, existing: Sale[]): Promise<ParseResult> {
   const wb = XLSX.read(await file.arrayBuffer(), { type: "array", cellDates: true });
   const existingIds = new Set(existing.map((s) => s.mlOrderId).filter(Boolean));
-  const byItem = new Map(products.filter((p) => p.mlItemId).map((p) => [p.mlItemId.toUpperCase(), p]));
+  const byItem = new Map(products.flatMap((p) => mlIds(p.mlItemId).map((id) => [id, p] as const)));
   const byName = products.map((p) => ({ p, n: norm(p.name) }));
 
   for (const sheet of wb.SheetNames) {
@@ -78,6 +85,8 @@ export async function parseMlSalesFile(file: File, products: Product[], params: 
       hs.forEach((h, i) => {
         for (const [c, f] of MATCHERS) if (found[c] == null && h && f(h)) found[c] = i;
       });
+      const second = hs.findIndex((h, i) => h === "estado" && i !== found.status);
+      if (second >= 0) found.province = second;
       if (found.order != null && found.date != null) {
         headerRow = r;
         Object.assign(cols, found);
@@ -98,14 +107,17 @@ export async function parseMlSalesFile(file: File, products: Product[], params: 
       if (!title && !itemId && !parseNum(get(row, "income"))) continue; // fila resumen de un paquete
       const status = String(get(row, "status") ?? "");
       const income = parseNum(get(row, "income")) || parseNum(get(row, "unitPrice")) * units;
-      const fees = Math.abs(parseNum(get(row, "fees")));
+      const fees = Math.abs(parseNum(get(row, "fees"))) + Math.abs(parseNum(get(row, "fixedFee"))) + Math.abs(parseNum(get(row, "cuotasFee")));
+      const taxes = Math.abs(parseNum(get(row, "taxes")));
+      const bonus = Math.abs(parseNum(get(row, "bonus")));
+      const province = String(get(row, "province") ?? "").trim();
       const shipCost = Math.abs(parseNum(get(row, "shipCost"))) - Math.abs(parseNum(get(row, "shipIncome")));
       // "Total (ARS)" es lo que ML te deposita por esa venta. Si está, todo lo que falta respecto del ingreso
       // (comisión, impuestos y retenciones que varían por provincia, envío) se toma de ahí, venta por venta.
       const totalRaw = get(row, "total");
       const deposited = cols.total != null && String(totalRaw).trim() !== "" ? parseNum(totalRaw) : null;
       const shipping = Math.max(0, shipCost);
-      const realFees = deposited != null && income ? Math.max(0, income - deposited - shipping) : fees;
+      const realFees = deposited != null && income ? Math.max(0, income - deposited - shipping) : fees + taxes - bonus;
       const product = byItem.get(itemId) ?? byName.find((x) => x.n && norm(title).includes(x.n))?.p ?? null;
       const cost = product ? productCost(product, params).total * units : 0;
       const id = `ml-${order}${itemId ? "-" + itemId : ""}`;
@@ -123,6 +135,10 @@ export async function parseMlSalesFile(file: File, products: Product[], params: 
         ads: 0,
         payment: "MercadoLibre",
         mlOrderId: order,
+        mlItemId: itemId,
+        province,
+        taxes,
+        bonus,
         status,
         source: "excel",
         note: title && product ? title : "",

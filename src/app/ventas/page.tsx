@@ -98,6 +98,48 @@ function SaleForm({ initial, onDone }: { initial?: Sale; onDone: () => void }) {
   );
 }
 
+function ProvinceCard({ sales }: { sales: Sale[] }) {
+  if (!sales.length) return null;
+  const map = new Map<string, { n: number; total: number; fees: number; taxes: number; ship: number; net: number }>();
+  for (const s of sales) {
+    const v = map.get(s.province!) ?? { n: 0, total: 0, fees: 0, taxes: 0, ship: 0, net: 0 };
+    v.n++; v.total += s.total; v.fees += s.mlFees; v.taxes += s.taxes ?? 0; v.ship += s.shipping; v.net += saleNet(s);
+    map.set(s.province!, v);
+  }
+  const rows = [...map.entries()].sort((a, b) => b[1].total - a[1].total);
+  return (
+    <Card title="Cuánto te descuenta ML según la provincia">
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[640px] text-[13px]">
+          <thead>
+            <tr className="border-b border-slate-200 text-left text-slate-600">
+              <th className="px-1.5 py-2 font-medium">Provincia</th>
+              <th className="px-1.5 py-2 text-right font-medium">Ventas</th>
+              <th className="px-1.5 py-2 text-right font-medium">Vendido</th>
+              <th className="px-1.5 py-2 text-right font-medium">Impuestos</th>
+              <th className="px-1.5 py-2 text-right font-medium">Descuento total ML</th>
+              <th className="px-1.5 py-2 text-right font-medium">Te quedó</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(([prov, v]) => (
+              <tr key={prov} className="border-b border-slate-100">
+                <td className="px-1.5 py-2">{prov}</td>
+                <td className="num px-1.5 py-2 text-right">{v.n}</td>
+                <td className="num px-1.5 py-2 text-right">{money(v.total)}</td>
+                <td className="num px-1.5 py-2 text-right">{money(v.taxes)} <span className="text-slate-500">{pct(v.total ? v.taxes / v.total : 0)}</span></td>
+                <td className="num px-1.5 py-2 text-right font-semibold">{pct(v.total ? (v.fees + v.ship) / v.total : 0)}</td>
+                <td className="num px-1.5 py-2 text-right font-bold text-good">{money(v.net)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <span className="text-xs text-slate-500">Descuento total = comisión + impuestos de la provincia + envío − bonificaciones, sobre lo vendido.</span>
+    </Card>
+  );
+}
+
 export default function Ventas() {
   const { sales, remove, ready } = useData();
   const [filter, setFilter] = useState<Filter>("todas");
@@ -166,6 +208,8 @@ export default function Ventas() {
         </div>
       </section>
 
+      <ProvinceCard sales={scoped.filter((s) => s.channel === "ml" && s.province)} />
+
       <Card>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Segmented label="Canal" value={filter} onChange={setFilter} options={[{ value: "todas", label: "Todas" }, { value: "ml", label: "MercadoLibre" }, { value: "fuera", label: "Por fuera" }]} />
@@ -187,6 +231,7 @@ export default function Ventas() {
                   <th className="px-1.5 py-2 font-medium">Fecha</th>
                   <th className="px-1.5 py-2 font-medium">Producto</th>
                   <th className="px-1.5 py-2 font-medium">Canal</th>
+                  <th className="px-1.5 py-2 font-medium">Provincia</th>
                   <th className="px-1.5 py-2 text-right font-medium">Cant.</th>
                   <th className="px-1.5 py-2 text-right font-medium">Precio</th>
                   <th className="px-1.5 py-2 text-right font-medium">Costo</th>
@@ -201,10 +246,11 @@ export default function Ventas() {
                     <td className="num px-1.5 py-2 text-slate-600">{formatDate(s.date)}</td>
                     <td className="px-1.5 py-2">{s.productName}{s.mlOrderId && <span className="block text-xs text-slate-500">#{s.mlOrderId}</span>}</td>
                     <td className="px-1.5 py-2"><ChannelBadge channel={s.channel} /></td>
+                    <td className="px-1.5 py-2 text-slate-600">{s.province || "—"}</td>
                     <td className="num px-1.5 py-2 text-right">{s.qty}</td>
                     <td className="num px-1.5 py-2 text-right">{money(s.total)}</td>
                     <td className="num px-1.5 py-2 text-right">{money(s.cost)}</td>
-                    <td className="num px-1.5 py-2 text-right">{money(s.mlFees + s.shipping)}</td>
+                    <td className="num px-1.5 py-2 text-right" title={s.channel === "ml" ? `Comisión e impuestos: ${money(s.mlFees)}${s.taxes ? ` (impuestos ${money(s.taxes)})` : ""}${s.bonus ? ` · bonificación ${money(s.bonus)}` : ""} · Envío: ${money(s.shipping)}` : undefined}>{money(s.mlFees + s.shipping)}{s.total > 0 && s.channel === "ml" && <span className="block text-xs text-slate-500">{pct((s.mlFees + s.shipping) / s.total, 0)}</span>}</td>
                     <td className={`num px-1.5 py-2 text-right font-bold ${saleNet(s) >= 0 ? "text-good" : "text-bad"}`}>{money(saleNet(s))}</td>
                     <td className="px-1.5 py-1 text-right whitespace-nowrap">
                       <button type="button" className="min-h-9 px-2 text-brand-ink hover:underline" onClick={() => setEditing(s)}>Editar</button>

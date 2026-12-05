@@ -4,7 +4,8 @@ import { useState } from "react";
 import { useData } from "@/components/DataProvider";
 import { Button, Card, PageHeader } from "@/components/ui";
 import { formatDate, money, newId, today } from "@/lib/calc";
-import { parseMlSalesFile, type ParseResult } from "@/lib/excel";
+import { mlIds, parseMlSalesFile, type ParseResult } from "@/lib/excel";
+import type { Product } from "@/lib/types";
 
 function Importer() {
   const { products, params, sales, save } = useData();
@@ -12,14 +13,16 @@ function Importer() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<string | null>(null);
+  const [file, setFile] = useState<File | null>(null);
 
-  const onFile = async (file?: File) => {
-    if (!file) return;
+  const onFile = async (f?: File, prods: Product[] = products) => {
+    if (!f) return;
+    setFile(f);
     setError(null);
     setDone(null);
     setBusy(true);
     try {
-      setResult({ ...(await parseMlSalesFile(file, products, params, sales)), filename: file.name });
+      setResult({ ...(await parseMlSalesFile(f, prods, params, sales)), filename: f.name });
     } catch (e) {
       setResult(null);
       setError(e instanceof Error ? e.message : String(e));
@@ -32,6 +35,15 @@ function Importer() {
   const cancelled = result?.rows.filter((r) => r.cancelled).length ?? 0;
   const dup = result?.rows.filter((r) => r.duplicate && !r.cancelled).length ?? 0;
   const unmatched = toAdd.filter((r) => !r.matched).length;
+  const unmatchedItems = [...new Map(toAdd.filter((r) => !r.matched).map((r) => [r.mlItemId || r.productName, r])).values()];
+
+  const link = async (itemId: string, productId: string) => {
+    const p = products.find((x) => x.id === productId);
+    if (!p || !itemId) return;
+    const updated = { ...p, mlItemId: [...mlIds(p.mlItemId), itemId].join(", ") };
+    await save("products", [updated]);
+    await onFile(file ?? undefined, products.map((x) => (x.id === p.id ? updated : x)));
+  };
 
   const confirm = async () => {
     if (!result) return;
@@ -73,6 +85,20 @@ function Importer() {
             {cancelled > 0 && <span className="text-slate-600">{cancelled} canceladas o devueltas (no se suman)</span>}
             {unmatched > 0 && <span className="text-bad">{unmatched} sin producto asociado (costo $0: cargá el MLA en el producto)</span>}
           </div>
+          {unmatchedItems.length > 0 && (
+            <div className="flex flex-col gap-2 rounded-lg bg-red-50 p-3">
+              <span className="text-sm font-semibold text-bad">Publicaciones sin producto: elegí a cuál corresponde cada una (se recuerda para la próxima)</span>
+              {unmatchedItems.map((r) => (
+                <label key={r.mlItemId || r.productName} className="grid gap-2 text-[13px] sm:grid-cols-[minmax(0,1fr)_260px] sm:items-center">
+                  <span><strong>{r.mlItemId}</strong> · {r.productName}</span>
+                  <select className="fld" defaultValue="" onChange={(e) => link(r.mlItemId ?? "", e.target.value)} disabled={!r.mlItemId}>
+                    <option value="" disabled>Elegir producto…</option>
+                    {products.filter((p) => p.active).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  </select>
+                </label>
+              ))}
+            </div>
+          )}
           {result.missing.length > 0 && <p className="text-xs text-slate-500">No encontré algunas columnas ({result.missing.join(", ")}); esos valores quedan en $0.</p>}
           <div className="max-h-80 overflow-auto">
             <table className="w-full min-w-[720px] text-[13px]">
@@ -80,7 +106,7 @@ function Importer() {
                 <tr className="border-b border-slate-200 text-left text-slate-600">
                   <th className="px-1.5 py-2 font-medium">Fecha</th><th className="px-1.5 py-2 font-medium">Producto</th>
                   <th className="px-1.5 py-2 text-right font-medium">Unid.</th><th className="px-1.5 py-2 text-right font-medium">Ingreso</th>
-                  <th className="px-1.5 py-2 text-right font-medium">Cargos e impuestos</th><th className="px-1.5 py-2 text-right font-medium">Envío</th><th className="px-1.5 py-2 font-medium">Estado</th>
+                  <th className="px-1.5 py-2 font-medium">Provincia</th><th className="px-1.5 py-2 text-right font-medium">Cargos e impuestos</th><th className="px-1.5 py-2 text-right font-medium">Envío</th><th className="px-1.5 py-2 text-right font-medium">Depositado</th><th className="px-1.5 py-2 font-medium">Estado</th>
                 </tr>
               </thead>
               <tbody>
@@ -90,8 +116,10 @@ function Importer() {
                     <td className={`px-1.5 py-1.5 ${r.matched ? "" : "text-bad"}`}>{r.productName}</td>
                     <td className="num px-1.5 py-1.5 text-right">{r.qty}</td>
                     <td className="num px-1.5 py-1.5 text-right">{money(r.total)}</td>
-                    <td className="num px-1.5 py-1.5 text-right">{money(r.mlFees)}</td>
+                    <td className="px-1.5 py-1.5">{r.province}</td>
+                    <td className="num px-1.5 py-1.5 text-right" title={`Impuestos: ${money(r.taxes ?? 0)} · Bonificaciones: ${money(r.bonus ?? 0)}`}>{money(r.mlFees)}</td>
                     <td className="num px-1.5 py-1.5 text-right">{money(r.shipping)}</td>
+                    <td className="num px-1.5 py-1.5 text-right font-semibold">{money(r.total - r.mlFees - r.shipping)}</td>
                     <td className="px-1.5 py-1.5 text-slate-600">{r.duplicate ? "Ya cargada" : r.status}</td>
                   </tr>
                 ))}
