@@ -97,56 +97,97 @@ export async function parseMlSalesFile(file: File, products: Product[], params: 
 
     const get = (row: unknown[], c: Col) => (cols[c] == null ? "" : row[cols[c]!]);
     const rows: ParsedSale[] = [];
-    for (const row of grid.slice(headerRow + 1)) {
-      const order = String(get(row, "order")).trim();
-      const date = parseDate(get(row, "date"));
-      if (!order || !date) continue;
-      const units = parseNum(get(row, "units")) || 1;
-      const title = String(get(row, "title") ?? "").trim();
-      const itemId = String(get(row, "itemId") ?? "").trim().toUpperCase();
-      if (!title && !itemId && !parseNum(get(row, "income"))) continue; // fila resumen de un paquete
-      const status = String(get(row, "status") ?? "");
-      const income = parseNum(get(row, "income")) || parseNum(get(row, "unitPrice")) * units;
-      const fees = Math.abs(parseNum(get(row, "fees"))) + Math.abs(parseNum(get(row, "fixedFee"))) + Math.abs(parseNum(get(row, "cuotasFee")));
-      const taxes = Math.abs(parseNum(get(row, "taxes")));
-      const bonus = Math.abs(parseNum(get(row, "bonus")));
-      const province = String(get(row, "province") ?? "").trim();
-      const shipCost = Math.abs(parseNum(get(row, "shipCost"))) - Math.abs(parseNum(get(row, "shipIncome")));
-      // "Total (ARS)" es lo que ML te deposita por esa venta. Si está, todo lo que falta respecto del ingreso
-      // (comisión, impuestos y retenciones que varían por provincia, envío) se toma de ahí, venta por venta.
+    type Money = { income: number; fees: number; taxes: number; bonus: number; shipping: number; deposited: number | null; province: string; status: string; order: string };
+    const moneyOf = (row: unknown[]): Money => {
       const totalRaw = get(row, "total");
-      const deposited = cols.total != null && String(totalRaw).trim() !== "" ? parseNum(totalRaw) : null;
-      const shipping = Math.max(0, shipCost);
-      const realFees = deposited != null && income ? Math.max(0, income - deposited - shipping) : fees + taxes - bonus;
-      const product = byItem.get(itemId) ?? byName.find((x) => x.n && norm(title).includes(x.n))?.p ?? null;
-      const cost = product ? productCost(product, params).total * units : 0;
-      const id = `ml-${order}${itemId ? "-" + itemId : ""}`;
+      return {
+        income: parseNum(get(row, "income")),
+        fees: Math.abs(parseNum(get(row, "fees"))) + Math.abs(parseNum(get(row, "fixedFee"))) + Math.abs(parseNum(get(row, "cuotasFee"))),
+        taxes: Math.abs(parseNum(get(row, "taxes"))),
+        bonus: Math.abs(parseNum(get(row, "bonus"))),
+        shipping: Math.max(0, Math.abs(parseNum(get(row, "shipCost"))) - Math.abs(parseNum(get(row, "shipIncome")))),
+        // "Total (ARS)" es lo que ML te deposita: incluye comisión, impuestos de la provincia, envío y bonificaciones.
+        deposited: cols.total != null && String(totalRaw).trim() !== "" ? parseNum(totalRaw) : null,
+        province: String(get(row, "province") ?? "").trim(),
+        status: String(get(row, "status") ?? ""),
+        order: String(get(row, "order")).trim(),
+      };
+    };
+    type Item = { order: string; date: string; units: number; title: string; itemId: string; status: string; weight: number };
+    const push = (it: Item, m: Money, share: number, packOrder?: string) => {
+      const income = m.income * share;
+      const shipping = m.shipping * share;
+      const taxes = m.taxes * share;
+      const bonus = m.bonus * share;
+      const deposited = m.deposited == null ? null : m.deposited * share;
+      const mlFees = deposited != null && income ? Math.max(0, income - deposited - shipping) : m.fees * share + taxes - bonus;
+      const product = byItem.get(it.itemId) ?? byName.find((x) => x.n && norm(it.title).includes(x.n))?.p ?? null;
+      const status = packOrder ? `${it.status} (paquete #${packOrder})` : it.status;
       rows.push({
-        id,
-        date,
+        id: `ml-${it.order}${it.itemId ? "-" + it.itemId : ""}`,
+        date: it.date,
         productId: product?.id ?? null,
-        productName: product?.name ?? (title || itemId || "Sin título"),
+        productName: product?.name ?? (it.title || it.itemId || "Sin título"),
         channel: "ml",
-        qty: units,
+        qty: it.units,
         total: income,
-        cost,
-        mlFees: realFees,
+        cost: product ? productCost(product, params).total * it.units : 0,
+        mlFees,
         shipping,
         ads: 0,
         payment: "MercadoLibre",
-        mlOrderId: order,
-        mlItemId: itemId,
-        province,
+        mlOrderId: it.order,
+        mlItemId: it.itemId,
+        province: m.province,
         taxes,
         bonus,
         status,
         source: "excel",
-        note: title && product ? title : "",
+        note: it.title && product ? it.title : "",
         matched: !!product,
-        cancelled: /cancel|devuel|reembols/i.test(status),
-        duplicate: existingIds.has(order),
+        cancelled: /cancel|devuel|reembols/i.test(it.status) || /cancel/i.test(m.status),
+        duplicate: existingIds.has(it.order) || (!!packOrder && existingIds.has(packOrder)),
       });
+    };
+
+    // Un paquete (compra de varios productos) viene como una fila con la plata ("Paquete de N productos")
+    // seguida de N filas con cada producto sin montos. La plata se reparte entre esos productos
+    // según su precio de venta, así cada producto suma lo suyo y nada se cuenta dos veces.
+    let pack: { m: Money; n: number; items: Item[] } | null = null;
+    const flush = () => {
+      if (!pack) return;
+      const totalW = pack.items.reduce((a, i) => a + i.weight, 0);
+      for (const it of pack.items) push(it, pack.m, totalW ? it.weight / totalW : 1 / pack.items.length, pack.m.order);
+      pack = null;
+    };
+
+    for (const row of grid.slice(headerRow + 1)) {
+      const order = String(get(row, "order")).trim();
+      const date = parseDate(get(row, "date"));
+      if (!order || !date) continue;
+      const title = String(get(row, "title") ?? "").trim();
+      const itemId = String(get(row, "itemId") ?? "").trim().toUpperCase();
+      const m = moneyOf(row);
+      const packHeader = m.status.match(/^paquete (?:de (\d+) productos|cancelado)/i);
+      if (!title && !itemId && packHeader) {
+        flush();
+        pack = { m, n: Number(packHeader[1]) || 0, items: [] };
+        continue;
+      }
+      const units = parseNum(get(row, "units")) || 1;
+      const it: Item = { order, date, units, title, itemId, status: m.status, weight: (parseNum(get(row, "unitPrice")) || 1) * units };
+      const hasMoney = m.income !== 0 || (m.deposited ?? 0) !== 0;
+      if (pack && !hasMoney) {
+        pack.items.push(it);
+        if (pack.n && pack.items.length >= pack.n) flush();
+        continue;
+      }
+      flush();
+      if (!title && !itemId && !hasMoney) continue;
+      if (!m.income) m.income = parseNum(get(row, "unitPrice")) * units;
+      push(it, m, 1);
     }
+    flush();
     const missing = (["income", "fees", "shipCost", "itemId", "title"] as Col[]).filter((c) => cols[c] == null);
     return { kind: "Reporte de ventas de MercadoLibre", sheet, rows, headerRow: headerRow + 1, missing };
   }
