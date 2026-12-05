@@ -79,11 +79,15 @@ function SaleForm({ initial, onDone }: { initial?: Sale; onDone: () => void }) {
           <Button variant="ghost" onClick={estimateMl}>Estimar cargos ML</Button>
         </>
       ) : (
-        <label className="flex flex-col gap-1.5 text-[13px] font-medium">Medio de pago
-          <select className="fld" value={s.payment} onChange={(e) => set({ payment: e.target.value })}>
-            {["Efectivo", "Transferencia", "Mercado Pago", "Mayorista", "Otro"].map((x) => <option key={x}>{x}</option>)}
-          </select>
-        </label>
+        <>
+          <label className="flex flex-col gap-1.5 text-[13px] font-medium">Medio de pago
+            <select className="fld" value={s.payment} onChange={(e) => set({ payment: e.target.value })}>
+              {["Efectivo", "Transferencia", "Mercado Pago", "Mayorista", "Otro"].map((x) => <option key={x}>{x}</option>)}
+            </select>
+          </label>
+          <label className="flex flex-col gap-1.5 text-[13px] font-medium">Envío a tu cargo<input className="fld num" inputMode="decimal" placeholder="0 si lo paga el cliente" value={s.shipping || ""} onChange={(e) => set({ shipping: n(e.target.value) })} /></label>
+          <label className="flex flex-col gap-1.5 text-[13px] font-medium" title="Por ejemplo, lo que te cobra Mercado Pago por un link de pago o con tarjeta">Comisión del cobro<input className="fld num" inputMode="decimal" placeholder="0 si es efectivo o transferencia" value={s.mlFees || ""} onChange={(e) => set({ mlFees: n(e.target.value) })} /></label>
+        </>
       )}
       <label className="flex flex-col gap-1.5 text-[13px] font-medium">Publicidad<input className="fld num" inputMode="decimal" value={s.ads} onChange={(e) => set({ ads: n(e.target.value) })} /></label>
       <label className="flex flex-col gap-1.5 text-[13px] font-medium lg:col-span-2">Nota<input className="fld" value={s.note} onChange={(e) => set({ note: e.target.value })} /></label>
