@@ -78,12 +78,18 @@ export const businessExpenses = (ex: Expense[]) =>
 export const personalExpenses = (ex: Expense[]) =>
   ex.filter((e) => e.type === "Personal").reduce((a, e) => a + e.amount, 0);
 
-export type Period = "mes" | "trimestre" | "anio" | "todo";
+export type Period = "cierre" | "mes" | "trimestre" | "anio" | "todo";
 
 export function periodRange(period: Period, ref = new Date()): { from: string; to: string; months: number } {
   const y = ref.getFullYear();
   const m = ref.getMonth();
   const iso = (d: Date) => d.toISOString().slice(0, 10);
+  if (period === "cierre") {
+    // Cierre de Alejo: del 8 de un mes al 7 del siguiente.
+    const start = ref.getDate() >= 8 ? new Date(Date.UTC(y, m, 8)) : new Date(Date.UTC(y, m - 1, 8));
+    const end = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 7));
+    return { from: iso(start), to: iso(end), months: 1 };
+  }
   if (period === "mes") return { from: iso(new Date(Date.UTC(y, m, 1))), to: iso(new Date(Date.UTC(y, m + 1, 0))), months: 1 };
   if (period === "trimestre") return { from: iso(new Date(Date.UTC(y, m - 2, 1))), to: iso(new Date(Date.UTC(y, m + 1, 0))), months: 3 };
   if (period === "anio") return { from: `${y}-01-01`, to: `${y}-12-31`, months: m + 1 };

@@ -14,7 +14,7 @@ const short = (n: number) => (Math.abs(n) >= 1e6 ? `$${(n / 1e6).toFixed(1).repl
 
 export default function Panel() {
   const { sales, products, expenses, params, ready } = useData();
-  const [period, setPeriod] = useState<Period>("mes");
+  const [period, setPeriod] = useState<Period>("cierre");
 
   const range = periodRange(period);
   const inRange = useMemo(() => sales.filter((s) => s.date >= range.from && s.date <= range.to), [sales, range.from, range.to]);
@@ -25,7 +25,8 @@ export default function Panel() {
 
   // Objetivo mensual: con el margen de contribución real del período (o 28,7 % del último cierre si no hay ventas).
   const contribution = sum.total ? sum.net / sum.total : (2018960.97 + 420000) / 8488702.86;
-  const monthSales = summarize(sales.filter((s) => s.date >= periodRange("mes").from && s.date <= periodRange("mes").to));
+  const cierre = periodRange("cierre");
+  const monthSales = summarize(sales.filter((s) => s.date >= cierre.from && s.date <= cierre.to));
   const needed = contribution > 0 ? (fixed + params.objetivo) / contribution : 0;
   const breakeven = contribution > 0 ? fixed / contribution : 0;
   const progress = needed ? Math.min(1, monthSales.total / needed) : 0;
@@ -50,6 +51,7 @@ export default function Panel() {
           value={period}
           onChange={setPeriod}
           options={[
+            { value: "cierre", label: "Cierre (8 al 7)" },
             { value: "mes", label: "Mes" },
             { value: "trimestre", label: "Trimestre" },
             { value: "anio", label: "Año" },
@@ -69,7 +71,7 @@ export default function Panel() {
         <div className="flex flex-wrap items-baseline justify-between gap-3">
           <h2 className="font-display text-lg font-semibold">Objetivo: {money(params.objetivo)} netos por mes</h2>
           <span className="num text-sm text-slate-300">
-            Este mes vendiste {money(monthSales.total)} de {money(needed)} necesarios
+            En este cierre ({formatDate(cierre.from)} al {formatDate(cierre.to)}) vendiste {money(monthSales.total)} de {money(needed)} necesarios
           </span>
         </div>
         <div className="relative h-3.5 rounded-full bg-slate-700" role="progressbar" aria-valuenow={Math.round(progress * 100)} aria-valuemin={0} aria-valuemax={100} aria-label="Avance hacia el objetivo">
