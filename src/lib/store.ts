@@ -74,9 +74,40 @@ class LocalStore implements Store {
   }
 }
 
+/** Convierte cualquier error (incluidos los de Supabase, que no son Error) en un texto legible. */
+export function errText(e: unknown): string {
+  if (e instanceof Error) return e.message;
+  if (e && typeof e === "object") {
+    const o = e as Record<string, unknown>;
+    const parts = [o.message, o.details, o.hint].filter((x) => typeof x === "string" && x) as string[];
+    if (o.code) parts.push(`(código ${o.code})`);
+    if (parts.length) return parts.join(" · ");
+    try {
+      return JSON.stringify(e);
+    } catch {
+      /* sigue abajo */
+    }
+  }
+  return String(e);
+}
+
+/** Saca filas repetidas (mismo id): Postgres rechaza un upsert que toca la misma fila dos veces. */
+function uniqueById<T extends { id: string }>(rows: T[]): T[] {
+  return [...new Map(rows.map((r) => [r.id, r])).values()];
+}
+
 class SupabaseStore implements Store {
   mode = "supabase" as const;
   constructor(private sb: SupabaseClient) {}
+  /** Si falla (p. ej. la sesión venció con la pestaña abierta mucho tiempo), renueva la sesión y prueba una vez más. */
+  private async run(op: () => PromiseLike<{ error: unknown }>) {
+    let { error } = await op();
+    if (error) {
+      await this.sb.auth.refreshSession().catch(() => undefined);
+      ({ error } = await op());
+    }
+    if (error) throw new Error(errText(error));
+  }
   async loadAll() {
     const out = empty();
     const pageSize = 1000;
@@ -86,7 +117,7 @@ class SupabaseStore implements Store {
         .select("collection,data")
         .order("id")
         .range(from, from + pageSize - 1);
-      if (error) throw error;
+      if (error) throw new Error(errText(error));
       for (const r of data ?? []) {
         const c = r.collection as CollectionName;
         if (out[c]) out[c].push(r.data as Row);
@@ -96,15 +127,14 @@ class SupabaseStore implements Store {
     return out;
   }
   async save<C extends CollectionName>(collection: C, rows: Collections[C][]) {
-    for (let i = 0; i < rows.length; i += 500) {
-      const chunk = rows.slice(i, i + 500).map((r) => ({ collection, id: r.id, data: r }));
-      const { error } = await this.sb.from("records").upsert(chunk, { onConflict: "user_id,collection,id" });
-      if (error) throw error;
+    const list = uniqueById(rows as { id: string }[]);
+    for (let i = 0; i < list.length; i += 500) {
+      const chunk = list.slice(i, i + 500).map((r) => ({ collection, id: r.id, data: r }));
+      await this.run(() => this.sb.from("records").upsert(chunk, { onConflict: "user_id,collection,id" }));
     }
   }
   async remove(collection: CollectionName, ids: string[]) {
-    const { error } = await this.sb.from("records").delete().eq("collection", collection).in("id", ids);
-    if (error) throw error;
+    await this.run(() => this.sb.from("records").delete().eq("collection", collection).in("id", ids));
   }
   subscribe(onChange: () => void) {
     const ch = this.sb

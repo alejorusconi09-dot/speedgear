@@ -25,15 +25,33 @@ function Icon({ d, size = 18 }: { d: string; size?: number }) {
 }
 
 function Status() {
-  const { mode, error, ready } = useData();
+  const { mode, error, ready, pending, retry } = useData();
   const ok = ready && !error;
+  const [busy, setBusy] = useState(false);
   return (
     <div className="mt-5 rounded-xl bg-slate-800 p-3 flex flex-col gap-1">
       <div className="flex items-center gap-2 text-[13px] font-semibold text-white">
         <span className={`h-2 w-2 rounded-full ${ok ? "bg-green-500" : error ? "bg-red-500" : "bg-amber-400"}`} />
         {mode === "supabase" ? "Datos en la nube" : "Modo local (este navegador)"}
       </div>
-      <span className="text-xs text-slate-400">{error ? "Error: " + error : ok ? "Todo guardado" : "Cargando…"}</span>
+      <span className="text-xs text-slate-400 break-words">{error ? "Error: " + error : ok ? (pending ? `Guardando ${pending} cambios…` : "Todo guardado") : "Cargando…"}</span>
+      {error && (
+        <>
+          {pending > 0 && <span className="text-xs text-amber-300">{pending} cambios sin guardar en la nube. No se pierden: quedan en este navegador y se reintenta solo.</span>}
+          <button
+            type="button"
+            disabled={busy}
+            className="mt-1 self-start rounded-lg bg-white/10 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/20 disabled:opacity-50"
+            onClick={async () => {
+              setBusy(true);
+              await retry();
+              setBusy(false);
+            }}
+          >
+            {busy ? "Reintentando…" : "Reintentar"}
+          </button>
+        </>
+      )}
     </div>
   );
 }
