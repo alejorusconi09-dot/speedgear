@@ -73,10 +73,26 @@ export function priceFor(
 
 export const saleNet = (s: Sale) => s.total - s.cost - s.mlFees - s.shipping - s.ads;
 
+/** Gastos fijos que se repiten todos los meses (sin las facturas de cada cierre). */
 export const businessExpenses = (ex: Expense[]) =>
-  ex.filter((e) => e.type === "Negocio").reduce((a, e) => a + e.amount, 0);
+  ex.filter((e) => e.type === "Negocio" && !e.cierre).reduce((a, e) => a + e.amount, 0);
 export const personalExpenses = (ex: Expense[]) =>
-  ex.filter((e) => e.type === "Personal").reduce((a, e) => a + e.amount, 0);
+  ex.filter((e) => e.type === "Personal" && !e.cierre).reduce((a, e) => a + e.amount, 0);
+/** Facturas de ML (u otros gastos de un cierre puntual) cuyo cierre empieza dentro del rango. */
+export const cierreExpenses = (ex: Expense[], from: string, to: string) =>
+  ex.filter((e) => e.cierre && e.cierre >= from && e.cierre <= to).reduce((a, e) => a + e.amount, 0);
+/** Últimos n cierres (del 8 al 7), del más nuevo al más viejo. */
+export function recentCierres(n = 12, ref = new Date()) {
+  const out: { from: string; to: string }[] = [];
+  const first = periodRange("cierre", ref);
+  const [y, m] = first.from.split("-").map(Number);
+  for (let i = 0; i < n; i++) {
+    const s = new Date(Date.UTC(y, m - 1 - i, 8));
+    const e = new Date(Date.UTC(y, m - i, 7));
+    out.push({ from: s.toISOString().slice(0, 10), to: e.toISOString().slice(0, 10) });
+  }
+  return out;
+}
 
 export type Period = "cierre" | "mes" | "trimestre" | "anio" | "todo";
 

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useData } from "@/components/DataProvider";
 import { Button, Card, NumCell, PageHeader } from "@/components/ui";
-import { businessExpenses, gramCost, mlResult, money, newId, pct, personalExpenses, productCost } from "@/lib/calc";
+import { businessExpenses, formatDate, gramCost, recentCierres, mlResult, money, newId, pct, personalExpenses, productCost } from "@/lib/calc";
 import { exportWorkbook, parseProductsFile } from "@/lib/excel";
 import { seedProducts } from "@/lib/seed";
 import type { Expense, Params, Product } from "@/lib/types";
@@ -176,11 +176,78 @@ function CostosTable({ onEdit, showInactive }: { onEdit: (p: Product) => void; s
   );
 }
 
-function Gastos() {
+function FacturasML() {
   const { expenses, save, remove } = useData();
+  const cierres = recentCierres(12);
+  const [sel, setSel] = useState(cierres[0].from);
+  const facturas = expenses.filter((e) => e.cierre).sort((a, b) => b.cierre!.localeCompare(a.cierre!));
+  const label = (from: string) => {
+    const c = cierres.find((x) => x.from === from);
+    const [y, m] = from.split("-").map(Number);
+    const to = c?.to ?? new Date(Date.UTC(y, m, 7)).toISOString().slice(0, 10);
+    return `${formatDate(from)} al ${formatDate(to)}`;
+  };
+  const existing = facturas.find((f) => f.cierre === sel);
+  return (
+    <div className="flex flex-col gap-3 rounded-xl border border-slate-200 p-4">
+      <div>
+        <h3 className="font-display text-base font-semibold">Factura de MercadoLibre de cada cierre</h3>
+        <p className="text-[13px] text-slate-600">
+          Anotá lo que pagás el 7 (publicidad, Full y otros cargos que ML no te descontó en cada venta). Se resta de la ganancia de ese cierre. No pongas la comisión ni los envíos de las ventas: esos ya están restados.
+        </p>
+      </div>
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="flex flex-col gap-1 text-[13px] text-slate-600">
+          Cierre
+          <select className="cell cell-text min-h-10" value={sel} onChange={(e) => setSel(e.target.value)}>
+            {cierres.map((c) => (
+              <option key={c.from} value={c.from}>{label(c.from)}</option>
+            ))}
+          </select>
+        </label>
+        <Button
+          variant="ghost"
+          onClick={() => {
+            if (!existing) save("expenses", [{ id: newId(), name: "Factura MercadoLibre", amount: 0, type: "Negocio", note: "", cierre: sel }]);
+          }}
+        >
+          {existing ? "Ya cargada (editala abajo)" : "+ Cargar factura de este cierre"}
+        </Button>
+      </div>
+      {facturas.length > 0 && (
+        <table className="w-full min-w-[520px] text-[13px]">
+          <thead>
+            <tr className="border-b border-slate-200 text-left text-slate-600">
+              <th className="px-1.5 py-2 font-medium">Cierre</th>
+              <th className="px-1.5 py-2 text-right font-medium">Monto de la factura</th>
+              <th className="px-1.5 py-2 font-medium">Nota</th>
+              <th className="px-1.5 py-2"><span className="sr-only">Acciones</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {facturas.map((f) => (
+              <tr key={f.id} className="border-b border-slate-100">
+                <td className="px-1.5 py-1.5 num whitespace-nowrap">{label(f.cierre!)}</td>
+                <td className="px-1.5 py-1.5 w-[160px]"><NumCell label={`Factura del cierre ${label(f.cierre!)}`} value={f.amount} onCommit={(v) => save("expenses", [{ ...f, amount: v ?? 0 }])} /></td>
+                <td className="px-1.5 py-1.5"><input key={f.note} className="cell cell-text" aria-label="Nota" placeholder="Ej: publicidad 80.000 + Full 12.000" defaultValue={f.note} onBlur={(ev) => ev.target.value !== f.note && save("expenses", [{ ...f, note: ev.target.value }])} /></td>
+                <td className="px-1.5 py-1.5 text-right"><button type="button" className="min-h-9 px-2 text-slate-500 hover:text-bad" onClick={() => remove("expenses", [f.id])}>Quitar</button></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
+function Gastos() {
+  const { expenses: all, save, remove } = useData();
+  const expenses = all.filter((e) => !e.cierre);
   const upd = (e: Expense, patch: Partial<Expense>) => save("expenses", [{ ...e, ...patch }]);
   return (
     <div className="flex flex-col gap-3">
+      <FacturasML />
+      <h3 className="mt-2 font-display text-base font-semibold">Gastos fijos de todos los meses</h3>
       <table className="w-full min-w-[640px] text-[13px]">
         <thead>
           <tr className="border-b border-slate-200 text-left text-slate-600">

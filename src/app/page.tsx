@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useData } from "@/components/DataProvider";
 import { Card, ChannelBadge, Empty, Kpi, PageHeader, Segmented } from "@/components/ui";
-import { businessExpenses, byMonth, formatDate, mlResult, money, pct, periodRange, productCost, saleNet, summarize, type Period } from "@/lib/calc";
+import { businessExpenses, byMonth, cierreExpenses, formatDate, mlResult, money, pct, periodRange, productCost, saleNet, summarize, type Period } from "@/lib/calc";
 
 const ML = "#2563EB";
 const FUERA = "#EA580C";
@@ -21,14 +21,16 @@ export default function Panel() {
   const sum = summarize(inRange);
   const fixed = businessExpenses(expenses);
   const fixedForPeriod = fixed * (range.months || Math.max(1, new Set(sales.map((s) => s.date.slice(0, 7))).size));
-  const profit = sum.net - fixedForPeriod;
+  const invoices = cierreExpenses(expenses, range.from, range.to);
+  const profit = sum.net - fixedForPeriod - invoices;
 
   // Objetivo mensual: siempre con el cierre actual (8 al 7), sin importar el período elegido arriba.
   const cierre = periodRange("cierre");
   const monthSales = summarize(sales.filter((s) => s.date >= cierre.from && s.date <= cierre.to));
   const contribution = monthSales.total ? monthSales.net / monthSales.total : (2018960.97 + 420000) / 8488702.86;
-  const needed = contribution > 0 ? (fixed + params.objetivo) / contribution : 0;
-  const breakeven = contribution > 0 ? fixed / contribution : 0;
+  const cierreInvoice = cierreExpenses(expenses, cierre.from, cierre.from);
+  const needed = contribution > 0 ? (fixed + cierreInvoice + params.objetivo) / contribution : 0;
+  const breakeven = contribution > 0 ? (fixed + cierreInvoice) / contribution : 0;
   const progress = needed ? Math.min(1, monthSales.total / needed) : 0;
 
   const months = byMonth(sales, 12);
@@ -62,7 +64,7 @@ export default function Panel() {
 
       <section aria-label="Indicadores" className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         <Kpi label="Ventas brutas" value={money(sum.total)} hint={`${sum.count} ventas · ${sum.units} unidades`} />
-        <Kpi label="Ganancia del negocio" value={money(profit)} tone={profit >= 0 ? "good" : "bad"} hint={`Después de gastos fijos (${money(fixedForPeriod)})`} />
+        <Kpi label="Ganancia del negocio" value={money(profit)} tone={profit >= 0 ? "good" : "bad"} hint={`Después de gastos fijos (${money(fixedForPeriod)})${invoices ? ` y factura ML (${money(invoices)})` : period === "cierre" ? " · falta cargar la factura ML" : ""}`} />
         <Kpi label="Margen de contribución" value={sum.total ? pct(sum.margin) : "—"} hint="Tras costos, ML, envíos y publicidad" />
         <Kpi label="Cargos de ML y envíos" value={money(sum.fees + sum.shipping)} hint={sum.total ? pct((sum.fees + sum.shipping) / sum.total) + " de lo vendido" : undefined} />
       </section>
