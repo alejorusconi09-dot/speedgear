@@ -185,3 +185,55 @@ export function exportWorkbook(products: Product[], expenses: Expense[], params:
   add("Parametros", pars, [1]);
   XLSX.writeFile(wb, `SpeedGear ${new Date().toISOString().slice(0, 10)}.xlsx`);
 }
+
+/**
+ * Importa productos desde un Excel con una hoja "Productos" (o la primera hoja) y columnas:
+ * Producto · Tipo · Unidades por venta · Costo por venta · Precio ML · Precio por fuera · Publicación ML · Cuotas · Envío gratis · Nota
+ * Si el producto ya existe (mismo nombre), actualiza sus datos; si no, lo crea con el costo como costo fijo.
+ */
+export async function parseProductsFile(file: File, existing: Product[]): Promise<{ products: Product[]; created: number; updated: number }> {
+  const wb = XLSX.read(await file.arrayBuffer(), { type: "array" });
+  const sheet = wb.SheetNames.find((n) => norm(n).startsWith("producto")) ?? wb.SheetNames[0];
+  const grid = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[sheet], { header: 1, raw: true, defval: "" });
+  const hr = grid.findIndex((r) => (r ?? []).some((c) => norm(c) === "producto"));
+  if (hr < 0) throw new Error('No encontré la columna "Producto".');
+  const heads = grid[hr].map(norm);
+  const col = (...names: string[]) => heads.findIndex((h) => names.some((n) => h.startsWith(n)));
+  const c = {
+    name: col("producto"), kind: col("tipo"), units: col("unidades"), cost: col("costo"), price: col("precio ml", "precio de venta"),
+    direct: col("precio por fuera", "precio directo"), ml: col("publicacion"), cuotas: col("cuotas", "¿cuotas"), envio: col("envio gratis", "¿envio"), note: col("nota"),
+  };
+  const yes = (v: unknown) => /^(si|sí|s|x|true|1)$/i.test(String(v ?? "").trim());
+  const byName = new Map(existing.map((p) => [norm(p.name), p]));
+  let created = 0, updated = 0;
+  const out: Product[] = [];
+  for (const row of grid.slice(hr + 1)) {
+    const name = String(row[c.name] ?? "").trim();
+    if (!name) continue;
+    const get = (i: number) => (i >= 0 ? row[i] : "");
+    const num = (i: number) => (i >= 0 && String(row[i]).trim() !== "" ? parseNum(row[i]) : null);
+    const kindRaw = norm(get(c.kind));
+    const kind: Product["kind"] = kindRaw.includes("3d") ? "3d" : kindRaw.includes("cuadro") ? "cuadro" : "otro";
+    const prev = byName.get(norm(name));
+    const base: Product = prev ?? {
+      id: (typeof crypto !== "undefined" && "randomUUID" in crypto) ? crypto.randomUUID() : String(Date.now() + Math.random()),
+      name, kind, units: 1, frameUsd: 0, frameArs: 0, grams: 0, items: [], fixedCost: null, price: null, directPrice: null,
+      mlItemId: "", offersCuotas: false, freeShipping: true, active: true, note: "",
+    };
+    const p: Product = { ...base };
+    if (c.kind >= 0 && kindRaw) p.kind = kind;
+    if (num(c.units)) p.units = num(c.units)!;
+    // El costo del Excel solo reemplaza al desglose si el producto es nuevo o ya tenía costo fijo.
+    if (num(c.cost) != null && (!prev || prev.fixedCost != null || prev.items.length === 0)) p.fixedCost = num(c.cost);
+    if (c.price >= 0) p.price = num(c.price);
+    if (c.direct >= 0) p.directPrice = num(c.direct);
+    if (c.ml >= 0 && String(get(c.ml)).trim()) p.mlItemId = String(get(c.ml)).trim().toUpperCase();
+    if (c.cuotas >= 0 && String(get(c.cuotas)).trim()) p.offersCuotas = yes(get(c.cuotas));
+    if (c.envio >= 0 && String(get(c.envio)).trim()) p.freeShipping = yes(get(c.envio));
+    if (c.note >= 0 && String(get(c.note)).trim()) p.note = String(get(c.note)).trim();
+    if (prev) updated++; else created++;
+    out.push(p);
+  }
+  if (!out.length) throw new Error("El archivo no tiene productos.");
+  return { products: out, created, updated };
+}

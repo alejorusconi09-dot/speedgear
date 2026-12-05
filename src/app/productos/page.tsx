@@ -4,7 +4,8 @@ import { useState } from "react";
 import { useData } from "@/components/DataProvider";
 import { Button, Card, NumCell, PageHeader } from "@/components/ui";
 import { businessExpenses, gramCost, mlResult, money, newId, pct, personalExpenses, productCost } from "@/lib/calc";
-import { exportWorkbook } from "@/lib/excel";
+import { exportWorkbook, parseProductsFile } from "@/lib/excel";
+import { seedProducts } from "@/lib/seed";
 import type { Expense, Params, Product } from "@/lib/types";
 
 type Tab = "margen" | "costos" | "gastos" | "parametros";
@@ -245,6 +246,37 @@ function Parametros() {
   );
 }
 
+function ImportProducts() {
+  const { products, save } = useData();
+  const [msg, setMsg] = useState<string | null>(null);
+  const missing = seedProducts.filter((s) => !products.some((p) => p.id === s.id || p.name === s.name));
+  return (
+    <>
+      {missing.length > 0 && (
+        <Button variant="ghost" onClick={async () => { await save("products", missing); setMsg(`Se cargaron ${missing.length} productos de tu Excel de costos.`); }}>
+          Cargar mis {missing.length} productos
+        </Button>
+      )}
+      <label className="relative inline-flex min-h-11 cursor-pointer items-center rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold hover:bg-slate-50 focus-within:outline focus-within:outline-2 focus-within:outline-ml">
+        Importar productos (Excel)
+        <input type="file" accept=".xlsx,.xls,.csv" className="absolute h-px w-px opacity-0" onChange={async (e) => {
+          const f = e.target.files?.[0];
+          e.target.value = "";
+          if (!f) return;
+          try {
+            const r = await parseProductsFile(f, products);
+            await save("products", r.products);
+            setMsg(`Listo: ${r.created} productos nuevos y ${r.updated} actualizados.`);
+          } catch (err) {
+            setMsg(err instanceof Error ? err.message : String(err));
+          }
+        }} />
+      </label>
+      {msg && <span role="status" className="basis-full text-right text-sm text-good">{msg}</span>}
+    </>
+  );
+}
+
 export default function Productos() {
   const { products, expenses, params } = useData();
   const [tab, setTab] = useState<Tab>("margen");
@@ -259,6 +291,7 @@ export default function Productos() {
   return (
     <>
       <PageHeader kicker="Planilla viva · se guarda sola" title="Productos y costos">
+        <ImportProducts />
         <Button variant="ghost" onClick={() => exportWorkbook(products, expenses, params)}>Exportar a Excel</Button>
         <Button onClick={() => setEditing(blankProduct())}>+ Nuevo producto</Button>
       </PageHeader>
