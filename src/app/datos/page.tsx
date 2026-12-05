@@ -80,7 +80,7 @@ function Importer() {
                 <tr className="border-b border-slate-200 text-left text-slate-600">
                   <th className="px-1.5 py-2 font-medium">Fecha</th><th className="px-1.5 py-2 font-medium">Producto</th>
                   <th className="px-1.5 py-2 text-right font-medium">Unid.</th><th className="px-1.5 py-2 text-right font-medium">Ingreso</th>
-                  <th className="px-1.5 py-2 text-right font-medium">Cargos</th><th className="px-1.5 py-2 text-right font-medium">Envío</th><th className="px-1.5 py-2 font-medium">Estado</th>
+                  <th className="px-1.5 py-2 text-right font-medium">Cargos e impuestos</th><th className="px-1.5 py-2 text-right font-medium">Envío</th><th className="px-1.5 py-2 font-medium">Estado</th>
                 </tr>
               </thead>
               <tbody>

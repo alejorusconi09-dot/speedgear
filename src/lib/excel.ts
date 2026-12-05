@@ -100,6 +100,12 @@ export async function parseMlSalesFile(file: File, products: Product[], params: 
       const income = parseNum(get(row, "income")) || parseNum(get(row, "unitPrice")) * units;
       const fees = Math.abs(parseNum(get(row, "fees")));
       const shipCost = Math.abs(parseNum(get(row, "shipCost"))) - Math.abs(parseNum(get(row, "shipIncome")));
+      // "Total (ARS)" es lo que ML te deposita por esa venta. Si está, todo lo que falta respecto del ingreso
+      // (comisión, impuestos y retenciones que varían por provincia, envío) se toma de ahí, venta por venta.
+      const totalRaw = get(row, "total");
+      const deposited = cols.total != null && String(totalRaw).trim() !== "" ? parseNum(totalRaw) : null;
+      const shipping = Math.max(0, shipCost);
+      const realFees = deposited != null && income ? Math.max(0, income - deposited - shipping) : fees;
       const product = byItem.get(itemId) ?? byName.find((x) => x.n && norm(title).includes(x.n))?.p ?? null;
       const cost = product ? productCost(product, params).total * units : 0;
       const id = `ml-${order}${itemId ? "-" + itemId : ""}`;
@@ -112,8 +118,8 @@ export async function parseMlSalesFile(file: File, products: Product[], params: 
         qty: units,
         total: income,
         cost,
-        mlFees: fees,
-        shipping: Math.max(0, shipCost),
+        mlFees: realFees,
+        shipping,
         ads: 0,
         payment: "MercadoLibre",
         mlOrderId: order,
