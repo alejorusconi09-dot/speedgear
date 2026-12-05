@@ -14,6 +14,10 @@ create index if not exists records_collection_idx on public.records (user_id, co
 
 alter table public.records enable row level security;
 
+-- Permisos para los usuarios con login (Supabase ya no los da solo en proyectos nuevos).
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on public.records to authenticated;
+
 drop policy if exists "cada usuario ve sus datos" on public.records;
 create policy "cada usuario ve sus datos" on public.records
   for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
