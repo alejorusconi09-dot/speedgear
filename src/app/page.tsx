@@ -14,9 +14,17 @@ const short = (n: number) => (Math.abs(n) >= 1e6 ? `$${(n / 1e6).toFixed(1).repl
 
 export default function Panel() {
   const { sales, products, expenses, params, ready } = useData();
-  const [period, setPeriod] = useState<Period>("cierre");
-
-  const range = periodRange(period);
+  const [period, setPeriodRaw] = useState<Period>("cierre");
+  // Cuántos cierres/meses hacia atrás (0 = el actual).
+  const [back, setBack] = useState(0);
+  const setPeriod = (p: Period) => {
+    setPeriodRaw(p);
+    setBack(0);
+  };
+  const steppable = period === "cierre" || period === "mes";
+  const now = new Date();
+  const ref = steppable ? new Date(now.getFullYear(), now.getMonth() - back, Math.min(now.getDate(), 28)) : now;
+  const range = periodRange(period, ref);
   const inRange = useMemo(() => sales.filter((s) => s.date >= range.from && s.date <= range.to), [sales, range.from, range.to]);
   const sum = summarize(inRange);
   const fixed = businessExpenses(expenses);
@@ -61,6 +69,21 @@ export default function Panel() {
           ]}
         />
       </PageHeader>
+
+      {steppable && (
+        <nav aria-label="Elegir período" className="-mt-2 flex items-center gap-2 text-sm">
+          <button type="button" className="min-h-10 rounded-lg border border-slate-200 bg-white px-3 font-semibold hover:bg-slate-50" onClick={() => setBack((b) => b + 1)}>
+            ‹ {period === "cierre" ? "Cierre anterior" : "Mes anterior"}
+          </button>
+          <span className="num px-2 font-semibold">
+            {formatDate(range.from)} al {formatDate(range.to)}
+            {back === 0 && <span className="ml-1.5 font-normal text-slate-500">(actual)</span>}
+          </span>
+          <button type="button" disabled={back === 0} className="min-h-10 rounded-lg border border-slate-200 bg-white px-3 font-semibold hover:bg-slate-50 disabled:opacity-40" onClick={() => setBack((b) => Math.max(0, b - 1))}>
+            Siguiente ›
+          </button>
+        </nav>
+      )}
 
       <section aria-label="Indicadores" className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         <Kpi label="Ventas brutas" value={money(sum.total)} hint={`${sum.count} ventas · ${sum.units} unidades`} />
