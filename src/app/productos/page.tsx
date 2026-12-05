@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useData } from "@/components/DataProvider";
 import { Button, Card, NumCell, PageHeader } from "@/components/ui";
 import { businessExpenses, formatDate, gramCost, recentCierres, mlResult, money, newId, pct, personalExpenses, productCost } from "@/lib/calc";
-import { exportWorkbook, parseProductsFile } from "@/lib/excel";
+import { exportWorkbook, parseMlInvoiceFile, parseProductsFile, type InvoiceResult } from "@/lib/excel";
 import { seedProducts } from "@/lib/seed";
 import type { Expense, Params, Product } from "@/lib/types";
 
@@ -188,6 +188,16 @@ function FacturasML() {
     return `${formatDate(from)} al ${formatDate(to)}`;
   };
   const existing = facturas.find((f) => f.cierre === sel);
+  const [inv, setInv] = useState<InvoiceResult | null>(null);
+  const [invErr, setInvErr] = useState<string | null>(null);
+  const [invMsg, setInvMsg] = useState<string | null>(null);
+  const saveInvoice = async (r: InvoiceResult) => {
+    const note = r.parts.map((x) => `${x.label} ${money(x.amount)}`).join(" + ");
+    const prev = facturas.find((f) => f.cierre === r.cierre);
+    await save("expenses", [{ id: prev?.id ?? newId(), name: "Factura MercadoLibre", amount: Math.round(r.total), type: "Negocio", note, cierre: r.cierre }]);
+    setInv(null);
+    setInvMsg(`Listo: se cargaron ${money(r.total)} en el cierre ${label(r.cierre)}.`);
+  };
   return (
     <div className="flex flex-col gap-3 rounded-xl border border-slate-200 p-4">
       <div>
@@ -196,9 +206,62 @@ function FacturasML() {
           Anotá lo que pagás el 7 (publicidad, Full y otros cargos que ML no te descontó en cada venta). Se resta de la ganancia de ese cierre. No pongas la comisión ni los envíos de las ventas: esos ya están restados.
         </p>
       </div>
+      <div className="flex flex-col gap-2 rounded-lg bg-slate-50 p-3">
+        <label className="flex flex-col gap-1.5 text-[13px] text-slate-700">
+          <span><strong>Opción rápida:</strong> subí el &quot;Reporte de Facturación de MercadoLibre&quot; (Excel) y se carga solo, con el desglose. No hace falta subir el de Pagos ni el de Full.</span>
+          <input
+            type="file"
+            accept=".xlsx,.xls,.csv"
+            className="text-[13px] file:mr-3 file:rounded-lg file:border-0 file:bg-ink file:px-3 file:py-2 file:text-white file:font-semibold"
+            onChange={async (e) => {
+              const f = e.target.files?.[0];
+              e.target.value = "";
+              setInvErr(null);
+              setInvMsg(null);
+              setInv(null);
+              if (!f) return;
+              try {
+                setInv(await parseMlInvoiceFile(f));
+              } catch (err) {
+                setInvErr(err instanceof Error ? err.message : String(err));
+              }
+            }}
+          />
+        </label>
+        {invErr && <p className="text-[13px] text-bad">{invErr}</p>}
+        {invMsg && <p className="text-[13px] font-semibold text-good">{invMsg}</p>}
+        {inv && (
+          <div className="flex flex-col gap-2 rounded-lg border border-slate-200 bg-white p-3 text-[13px]">
+            <p>
+              Cargos del {formatDate(inv.from)} al {formatDate(inv.to)} → cierre <strong>{label(inv.cierre)}</strong>
+            </p>
+            <ul className="flex flex-col gap-1">
+              {inv.parts.map((x) => (
+                <li key={x.label} className="flex justify-between gap-4 num">
+                  <span>{x.label}</span>
+                  <span>{money(x.amount)}</span>
+                </li>
+              ))}
+              <li className="flex justify-between gap-4 border-t border-slate-200 pt-1 font-semibold num">
+                <span>Total a restar de ese cierre</span>
+                <span>{money(inv.total)}</span>
+              </li>
+            </ul>
+            <p className="text-slate-500 num">
+              No se cuentan {money(inv.alreadyCharged)} de comisiones, envíos y cuotas: ML ya te los descontó en cada venta. Los cargos anulados tampoco se cuentan.
+            </p>
+            <div className="flex gap-2">
+              <Button variant="dark" onClick={() => saveInvoice(inv)}>
+                {facturas.some((f) => f.cierre === inv.cierre) ? "Reemplazar la factura de ese cierre" : "Guardar factura"}
+              </Button>
+              <Button variant="ghost" onClick={() => setInv(null)}>Cancelar</Button>
+            </div>
+          </div>
+        )}
+      </div>
       <div className="flex flex-wrap items-end gap-2">
         <label className="flex flex-col gap-1 text-[13px] text-slate-600">
-          Cierre
+          O cargala a mano · Cierre
           <select className="cell cell-text min-h-10" value={sel} onChange={(e) => setSel(e.target.value)}>
             {cierres.map((c) => (
               <option key={c.from} value={c.from}>{label(c.from)}</option>

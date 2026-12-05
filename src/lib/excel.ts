@@ -300,3 +300,80 @@ export async function parseProductsFile(file: File, existing: Product[]): Promis
   if (!out.length) throw new Error("El archivo no tiene productos.");
   return { products: out, created, updated };
 }
+
+/* ---------- Reporte de Facturación de MercadoLibre ---------- */
+
+export type InvoiceResult = {
+  /** Inicio del cierre (día 8) al que corresponden los cargos. */
+  cierre: string;
+  from: string;
+  to: string;
+  total: number;
+  parts: { label: string; amount: number }[];
+  /** Cargos que ML ya te descontó en cada venta (solo informativo: no se restan de nuevo). */
+  alreadyCharged: number;
+};
+
+const cierreOf = (iso: string) => {
+  const [y, m, d] = iso.split("-").map(Number);
+  const s = d >= 8 ? new Date(Date.UTC(y, m - 1, 8)) : new Date(Date.UTC(y, m - 2, 8));
+  return s.toISOString().slice(0, 10);
+};
+
+/**
+ * Lee el "Reporte de Facturación" de ML y suma solo lo que ML te cobra aparte en la factura
+ * ("Cobrado de la operación" = No): publicidad, percepciones de IIBB, Mi página, Full, etc.
+ * Los cargos anulados no se cuentan.
+ */
+export async function parseMlInvoiceFile(file: File): Promise<InvoiceResult> {
+  const wb = XLSX.read(await file.arrayBuffer(), { type: "array", cellDates: true });
+  for (const sheet of wb.SheetNames) {
+    const grid = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[sheet], { header: 1, raw: true, defval: "" });
+    const hr = grid.findIndex((r) => r.some((c) => norm(c) === "cobrado de la operacion") && r.some((c) => norm(c) === "valor del cargo"));
+    if (hr < 0) continue;
+    const heads = grid[hr].map(norm);
+    const ci = (n: string) => heads.indexOf(n);
+    const cDate = ci("fecha del cargo"), cDet = ci("detalle"), cCob = ci("cobrado de la operacion"), cSt = ci("estado del cargo"), cVal = ci("valor del cargo");
+    const parts = new Map<string, number>();
+    const cierres = new Map<string, number>();
+    let from = "9999", to = "0000", already = 0;
+    for (const r of grid.slice(hr + 1)) {
+      const det = String(r[cDet] ?? "").trim();
+      const val = r[cVal];
+      if (!det || typeof val !== "number" && !/^-?[\d.,]+$/.test(String(val).trim())) continue;
+      const amount = parseNum(val);
+      const date = parseDate(r[cDate]);
+      if (date) {
+        if (date < from) from = date;
+        if (date > to) to = date;
+        cierres.set(cierreOf(date), (cierres.get(cierreOf(date)) ?? 0) + 1);
+      }
+      if (/anulad/.test(norm(r[cSt])) || /^anulacion/.test(norm(det))) continue;
+      const cob = norm(r[cCob]);
+      if (cob === "si") {
+        already += amount;
+        continue;
+      }
+      if (cob !== "no") continue;
+      const n = norm(det);
+      const label = /publicidad|ads/.test(n)
+        ? "Publicidad (Product Ads)"
+        : /iibb|ingresos brutos|percepcion|impuesto/.test(n)
+          ? "Percepciones de Ingresos Brutos"
+          : /mi pagina/.test(n)
+            ? "Mi página"
+            : /full/.test(n)
+              ? "Almacenamiento Full"
+              : det;
+      parts.set(label, (parts.get(label) ?? 0) + amount);
+    }
+    const cierre = [...cierres].sort((a, b) => b[1] - a[1])[0]?.[0];
+    if (!cierre) throw new Error("El reporte no tiene cargos.");
+    const list = [...parts].map(([label, amount]) => ({ label, amount: Math.round(amount * 100) / 100 })).sort((a, b) => b.amount - a.amount);
+    return { cierre, from, to, total: list.reduce((a, p) => a + p.amount, 0), parts: list, alreadyCharged: already };
+  }
+  const names = wb.SheetNames.map(norm).join(" ");
+  if (/pagos|notas de credito/.test(names)) throw new Error('Este es el "Reporte de Pagos". Subí el "Reporte de Facturación de MercadoLibre", que es el que trae el detalle de cada cargo.');
+  if (/almacenamiento/.test(names)) throw new Error('Este es el reporte de cargos de Full. Subí el "Reporte de Facturación de MercadoLibre": ya incluye lo de Full.');
+  throw new Error('No reconozco este archivo. Subí el "Reporte de Facturación de MercadoLibre" (Facturación → Reportes).');
+}
