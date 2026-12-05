@@ -66,6 +66,8 @@ export type Sale = {
   status: string;
   source: "manual" | "excel" | "api";
   note: string;
+  /** Impresión 3D a pedido: gramos de filamento por pieza. */
+  grams?: number;
 };
 
 export type ImportLog = {
