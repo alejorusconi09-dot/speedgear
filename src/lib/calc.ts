@@ -81,6 +81,9 @@ export const personalExpenses = (ex: Expense[]) =>
 /** Facturas de ML (u otros gastos de un cierre puntual) cuyo cierre empieza dentro del rango. */
 export const cierreExpenses = (ex: Expense[], from: string, to: string) =>
   ex.filter((e) => e.cierre && e.cierre >= from && e.cierre <= to).reduce((a, e) => a + e.amount, 0);
+/** Publicidad de las facturas de ML cuyo cierre empieza dentro del rango. */
+export const cierreAds = (ex: Expense[], from: string, to: string) =>
+  ex.filter((e) => e.cierre && e.cierre >= from && e.cierre <= to).reduce((a, e) => a + (e.ads ?? 0), 0);
 /** Últimos n cierres (del 8 al 7), del más nuevo al más viejo. */
 export function recentCierres(n = 12, ref = new Date()) {
   const out: { from: string; to: string }[] = [];

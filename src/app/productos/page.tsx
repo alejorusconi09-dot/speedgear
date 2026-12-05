@@ -194,7 +194,7 @@ function FacturasML() {
   const saveInvoice = async (r: InvoiceResult) => {
     const note = r.parts.map((x) => `${x.label} ${money(x.amount)}`).join(" + ");
     const prev = facturas.find((f) => f.cierre === r.cierre);
-    await save("expenses", [{ id: prev?.id ?? newId(), name: "Factura MercadoLibre", amount: Math.round(r.total), type: "Negocio", note, cierre: r.cierre }]);
+    await save("expenses", [{ id: prev?.id ?? newId(), name: "Factura MercadoLibre", amount: Math.round(r.total), type: "Negocio", note, cierre: r.cierre, ads: Math.round(r.parts.find((x) => /publicidad/i.test(x.label))?.amount ?? 0) }]);
     setInv(null);
     setInvMsg(`Listo: se cargaron ${money(r.total)} en el cierre ${label(r.cierre)}.`);
   };

@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useData } from "@/components/DataProvider";
 import { Card, ChannelBadge, Empty, Kpi, PageHeader, Segmented } from "@/components/ui";
-import { businessExpenses, byMonth, cierreExpenses, formatDate, mlResult, money, pct, periodRange, productCost, saleNet, summarize, type Period } from "@/lib/calc";
+import { businessExpenses, byMonth, cierreAds, cierreExpenses, formatDate, mlResult, money, pct, periodRange, productCost, saleNet, summarize, type Period } from "@/lib/calc";
 
 const ML = "#2563EB";
 const FUERA = "#EA580C";
@@ -31,6 +31,8 @@ export default function Panel() {
   const fixedForPeriod = fixed * (range.months || Math.max(1, new Set(sales.map((s) => s.date.slice(0, 7))).size));
   const invoices = cierreExpenses(expenses, range.from, range.to);
   const profit = sum.net - fixedForPeriod - invoices;
+  const ads = cierreAds(expenses, range.from, range.to);
+  const mlSales = summarize(inRange.filter((s) => s.channel === "ml")).total;
 
   // Objetivo mensual: siempre con el cierre actual (8 al 7), sin importar el período elegido arriba.
   const cierre = periodRange("cierre");
@@ -91,6 +93,15 @@ export default function Panel() {
         <Kpi label="Margen de contribución" value={sum.total ? pct(sum.margin) : "—"} hint="Tras costos, ML, envíos y publicidad" />
         <Kpi label="Cargos de ML y envíos" value={money(sum.fees + sum.shipping)} hint={sum.total ? pct((sum.fees + sum.shipping) / sum.total) + " de lo vendido" : undefined} />
       </section>
+
+      {ads > 0 && (
+        <section aria-label="Publicidad" className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+          <Kpi label="Publicidad (Mercado Ads)" value={money(ads)} hint="Según la factura de ML del período" />
+          <Kpi label="TACoS" value={mlSales ? pct(ads / mlSales) : "—"} hint="Publicidad ÷ todo lo vendido en ML" />
+          <Kpi label="Publicidad por venta ML" value={money(ads / Math.max(1, inRange.filter((s) => s.channel === "ml").length))} hint="Promedio por cada venta de ML" />
+          <Kpi label="Ganancia sin publicidad" value={money(profit + ads)} hint="Lo que te hubiera quedado sin Ads (si vendías igual)" />
+        </section>
+      )}
 
       <section aria-label="Objetivo del mes" className="rounded-2xl bg-ink p-5 text-white flex flex-col gap-3.5">
         <div className="flex flex-wrap items-baseline justify-between gap-3">

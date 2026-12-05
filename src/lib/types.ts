@@ -39,6 +39,8 @@ export type Expense = {
   note: string;
   /** Solo para gastos de un cierre puntual (p. ej. la factura de ML): fecha de inicio del cierre (el día 8). */
   cierre?: string;
+  /** Parte de la factura que es publicidad (Product Ads). */
+  ads?: number;
 };
 
 export type Channel = "ml" | "fuera";
