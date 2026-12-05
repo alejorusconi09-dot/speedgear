@@ -37,7 +37,17 @@ function Importer() {
   const unmatched = toAdd.filter((r) => !r.matched).length;
   const unmatchedItems = [...new Map(toAdd.filter((r) => !r.matched).map((r) => [r.mlItemId || r.productName, r])).values()];
 
-  const link = async (itemId: string, productId: string) => {
+  const link = async (itemId: string, productId: string, title: string) => {
+    if (productId === "__new") {
+      const np: Product = {
+        id: newId(), name: title || itemId, kind: "otro", units: 1, frameUsd: 0, frameArs: 0, grams: 0, items: [],
+        fixedCost: null, price: null, directPrice: null, mlItemId: itemId, offersCuotas: false, freeShipping: true,
+        active: false, note: "Producto que ya no se vende, creado al cargar ventas. Cargale el costo.",
+      };
+      await save("products", [np]);
+      await onFile(file ?? undefined, [...products, np]);
+      return;
+    }
     const p = products.find((x) => x.id === productId);
     if (!p || !itemId) return;
     const updated = { ...p, mlItemId: [...mlIds(p.mlItemId), itemId].join(", ") };
@@ -91,9 +101,15 @@ function Importer() {
               {unmatchedItems.map((r) => (
                 <label key={r.mlItemId || r.productName} className="grid gap-2 text-[13px] sm:grid-cols-[minmax(0,1fr)_260px] sm:items-center">
                   <span><strong>{r.mlItemId}</strong> · {r.productName}</span>
-                  <select className="fld" defaultValue="" onChange={(e) => link(r.mlItemId ?? "", e.target.value)} disabled={!r.mlItemId}>
+                  <select className="fld" defaultValue="" onChange={(e) => link(r.mlItemId ?? "", e.target.value, r.productName)} disabled={!r.mlItemId}>
                     <option value="" disabled>Elegir producto…</option>
+                    <option value="__new">+ Es un producto que ya no vendo (crearlo)</option>
                     {products.filter((p) => p.active).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                    {products.some((p) => !p.active) && (
+                      <optgroup label="Dados de baja">
+                        {products.filter((p) => !p.active).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                      </optgroup>
+                    )}
                   </select>
                 </label>
               ))}

@@ -140,6 +140,25 @@ function ProvinceCard({ sales }: { sales: Sale[] }) {
   );
 }
 
+function RecalcCosts() {
+  const { sales, products, params, save } = useData();
+  const [msg, setMsg] = useState<string | null>(null);
+  const fixable = sales.filter((s) => s.productId && s.cost === 0 && products.some((p) => p.id === s.productId && productCost(p, params).total > 0));
+  if (!fixable.length && !msg) return null;
+  return (
+    <>
+      {fixable.length > 0 && (
+        <Button variant="ghost" onClick={async () => {
+          const upd = fixable.map((s) => ({ ...s, cost: productCost(products.find((p) => p.id === s.productId)!, params).total * s.qty }));
+          await save("sales", upd);
+          setMsg(`Se actualizó el costo de ${upd.length} ventas.`);
+        }}>Completar costo en {fixable.length} ventas</Button>
+      )}
+      {msg && <span role="status" className="basis-full text-right text-sm text-good">{msg}</span>}
+    </>
+  );
+}
+
 export default function Ventas() {
   const { sales, remove, ready } = useData();
   const [filter, setFilter] = useState<Filter>("todas");
@@ -167,6 +186,7 @@ export default function Ventas() {
   return (
     <>
       <PageHeader kicker={month ? `Mes ${month.slice(5)}/${month.slice(0, 4)}` : "Todo el historial"} title="Ventas">
+        <RecalcCosts />
         <Button onClick={() => setEditing("new")}>+ Registrar venta</Button>
       </PageHeader>
 
