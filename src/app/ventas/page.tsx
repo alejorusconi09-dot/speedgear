@@ -1,0 +1,226 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { useData } from "@/components/DataProvider";
+import { Button, Card, ChannelBadge, Empty, PageHeader, Segmented } from "@/components/ui";
+import { formatDate, money, newId, pct, productCost, saleNet, summarize, today } from "@/lib/calc";
+import type { Channel, Sale } from "@/lib/types";
+
+type Filter = "todas" | Channel;
+
+function SaleForm({ initial, onDone }: { initial?: Sale; onDone: () => void }) {
+  const { products, params, save } = useData();
+  const active = products.filter((p) => p.active);
+  const [s, setS] = useState<Sale>(
+    initial ?? {
+      id: newId(),
+      date: today(),
+      productId: active[0]?.id ?? null,
+      productName: active[0]?.name ?? "",
+      channel: "fuera",
+      qty: 1,
+      total: active[0]?.directPrice ?? active[0]?.price ?? 0,
+      cost: active[0] ? productCost(active[0], params).total : 0,
+      mlFees: 0,
+      shipping: 0,
+      ads: 0,
+      payment: "Transferencia",
+      mlOrderId: null,
+      status: "",
+      source: "manual",
+      note: "",
+    },
+  );
+  const set = (patch: Partial<Sale>) => setS((x) => ({ ...x, ...patch }));
+  const n = (v: string) => Number(v.replace(/\./g, "").replace(",", ".")) || 0;
+
+  const pickProduct = (id: string) => {
+    const p = products.find((x) => x.id === id);
+    if (!p) return set({ productId: null });
+    const unit = s.channel === "ml" ? p.price : p.directPrice ?? p.price;
+    set({ productId: p.id, productName: p.name, cost: productCost(p, params).total * s.qty, total: (unit ?? 0) * s.qty });
+  };
+  const estimateMl = () => set({ mlFees: Math.round(s.total * params.comision), shipping: params.envio });
+
+  return (
+    <form
+      className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 items-end"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        await save("sales", [s]);
+        onDone();
+      }}
+    >
+      <label className="flex flex-col gap-1.5 text-[13px] font-medium">Fecha<input className="fld" type="date" required value={s.date} onChange={(e) => set({ date: e.target.value })} /></label>
+      <label className="flex flex-col gap-1.5 text-[13px] font-medium lg:col-span-2">Producto
+        <select className="fld" value={s.productId ?? ""} onChange={(e) => pickProduct(e.target.value)}>
+          {active.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          <option value="">Otro (escribir nombre)</option>
+        </select>
+      </label>
+      {!s.productId && <label className="flex flex-col gap-1.5 text-[13px] font-medium">Nombre<input className="fld" required value={s.productName} onChange={(e) => set({ productName: e.target.value })} /></label>}
+      <label className="flex flex-col gap-1.5 text-[13px] font-medium">Canal
+        <select className="fld" value={s.channel} onChange={(e) => set({ channel: e.target.value as Channel })}>
+          <option value="fuera">Por fuera</option>
+          <option value="ml">MercadoLibre</option>
+        </select>
+      </label>
+      <label className="flex flex-col gap-1.5 text-[13px] font-medium">Cantidad<input className="fld" type="number" min={1} value={s.qty} onChange={(e) => {
+        const qty = Math.max(1, Number(e.target.value) || 1);
+        const p = products.find((x) => x.id === s.productId);
+        set({ qty, cost: p ? productCost(p, params).total * qty : s.cost, total: s.qty ? (s.total / s.qty) * qty : s.total });
+      }} /></label>
+      <label className="flex flex-col gap-1.5 text-[13px] font-medium">Precio cobrado (total)<input className="fld num" inputMode="decimal" value={s.total} onChange={(e) => set({ total: n(e.target.value) })} /></label>
+      <label className="flex flex-col gap-1.5 text-[13px] font-medium">Costo de productos<input className="fld num" inputMode="decimal" value={Math.round(s.cost)} onChange={(e) => set({ cost: n(e.target.value) })} /></label>
+      {s.channel === "ml" ? (
+        <>
+          <label className="flex flex-col gap-1.5 text-[13px] font-medium">Cargos de ML<input className="fld num" inputMode="decimal" value={s.mlFees} onChange={(e) => set({ mlFees: n(e.target.value) })} /></label>
+          <label className="flex flex-col gap-1.5 text-[13px] font-medium">Envío a tu cargo<input className="fld num" inputMode="decimal" value={s.shipping} onChange={(e) => set({ shipping: n(e.target.value) })} /></label>
+          <Button variant="ghost" onClick={estimateMl}>Estimar cargos ML</Button>
+        </>
+      ) : (
+        <label className="flex flex-col gap-1.5 text-[13px] font-medium">Medio de pago
+          <select className="fld" value={s.payment} onChange={(e) => set({ payment: e.target.value })}>
+            {["Efectivo", "Transferencia", "Mercado Pago", "Mayorista", "Otro"].map((x) => <option key={x}>{x}</option>)}
+          </select>
+        </label>
+      )}
+      <label className="flex flex-col gap-1.5 text-[13px] font-medium">Publicidad<input className="fld num" inputMode="decimal" value={s.ads} onChange={(e) => set({ ads: n(e.target.value) })} /></label>
+      <label className="flex flex-col gap-1.5 text-[13px] font-medium lg:col-span-2">Nota<input className="fld" value={s.note} onChange={(e) => set({ note: e.target.value })} /></label>
+      <div className="flex flex-wrap items-center gap-3 lg:col-span-4">
+        <span className="num text-sm">Te queda: <strong className={saleNet(s) >= 0 ? "text-good" : "text-bad"}>{money(saleNet(s))}</strong> {s.total ? `(${pct(saleNet(s) / s.total)})` : ""}</span>
+        <div className="ml-auto flex gap-2">
+          <Button variant="ghost" onClick={onDone}>Cancelar</Button>
+          <Button variant="dark" type="submit">Guardar venta</Button>
+        </div>
+      </div>
+    </form>
+  );
+}
+
+export default function Ventas() {
+  const { sales, remove, ready } = useData();
+  const [filter, setFilter] = useState<Filter>("todas");
+  const [q, setQ] = useState("");
+  const [month, setMonth] = useState("");
+  const [editing, setEditing] = useState<Sale | "new" | null>(null);
+  const [limit, setLimit] = useState(100);
+
+  const monthsAvail = useMemo(() => [...new Set(sales.map((s) => s.date.slice(0, 7)))].sort().reverse(), [sales]);
+  const rows = useMemo(
+    () =>
+      sales.filter(
+        (s) =>
+          (filter === "todas" || s.channel === filter) &&
+          (!month || s.date.startsWith(month)) &&
+          (!q || s.productName.toLowerCase().includes(q.toLowerCase()) || (s.mlOrderId ?? "").includes(q)),
+      ),
+    [sales, filter, q, month],
+  );
+  const scoped = sales.filter((s) => !month || s.date.startsWith(month));
+  const ml = summarize(scoped.filter((s) => s.channel === "ml"));
+  const fu = summarize(scoped.filter((s) => s.channel === "fuera"));
+  const total = ml.total + fu.total;
+
+  return (
+    <>
+      <PageHeader kicker={month ? `Mes ${month.slice(5)}/${month.slice(0, 4)}` : "Todo el historial"} title="Ventas">
+        <Button onClick={() => setEditing("new")}>+ Registrar venta</Button>
+      </PageHeader>
+
+      {editing && (
+        <Card title={editing === "new" ? "Nueva venta" : "Editar venta"} className="border-orange-300">
+          <SaleForm initial={editing === "new" ? undefined : editing} onDone={() => setEditing(null)} />
+        </Card>
+      )}
+
+      <section aria-label="Comparación de canales" className="grid gap-3 md:grid-cols-3">
+        <div className="rounded-2xl border border-slate-200 border-t-4 border-t-ml bg-white p-4 flex flex-col gap-2">
+          <span className="text-sm font-semibold text-ml-ink">MercadoLibre</span>
+          <span className="num font-display text-2xl font-bold">{money(ml.total)}</span>
+          <div className="grid grid-cols-3 gap-2 text-xs text-slate-600">
+            <span>Unidades<br /><strong className="num text-[15px] text-ink">{ml.units}</strong></span>
+            <span>Cargos ML<br /><strong className="num text-[15px] text-ink">{money(ml.fees)}</strong></span>
+            <span>Envíos<br /><strong className="num text-[15px] text-ink">{money(ml.shipping)}</strong></span>
+          </div>
+        </div>
+        <div className="rounded-2xl border border-slate-200 border-t-4 border-t-fuera bg-white p-4 flex flex-col gap-2">
+          <span className="text-sm font-semibold text-fuera-ink">Ventas por fuera</span>
+          <span className="num font-display text-2xl font-bold">{money(fu.total)}</span>
+          <div className="grid grid-cols-3 gap-2 text-xs text-slate-600">
+            <span>Unidades<br /><strong className="num text-[15px] text-ink">{fu.units}</strong></span>
+            <span>Te quedó<br /><strong className="num text-[15px] text-ink">{money(fu.net)}</strong></span>
+            <span>Margen<br /><strong className="num text-[15px] text-ink">{fu.total ? pct(fu.margin, 0) : "—"}</strong></span>
+          </div>
+        </div>
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 flex flex-col gap-3">
+          <span className="text-sm font-semibold">Reparto de la facturación</span>
+          {total ? (
+            <>
+              <div className="flex h-[18px] gap-0.5 overflow-hidden rounded-lg"><div className="bg-ml" style={{ flex: ml.total }} /><div style={{ flex: fu.total, background: "#EA580C" }} /></div>
+              <div className="flex justify-between text-[13px]"><span><strong>{pct(ml.total / total, 0)}</strong> MercadoLibre</span><span><strong>{pct(fu.total / total, 0)}</strong> Por fuera</span></div>
+            </>
+          ) : (
+            <span className="text-sm text-slate-500">Sin ventas todavía.</span>
+          )}
+        </div>
+      </section>
+
+      <Card>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Segmented label="Canal" value={filter} onChange={setFilter} options={[{ value: "todas", label: "Todas" }, { value: "ml", label: "MercadoLibre" }, { value: "fuera", label: "Por fuera" }]} />
+          <div className="flex flex-wrap gap-2">
+            <select className="fld !w-auto" aria-label="Mes" value={month} onChange={(e) => setMonth(e.target.value)}>
+              <option value="">Todos los meses</option>
+              {monthsAvail.map((m) => <option key={m} value={m}>{m.slice(5)}/{m.slice(0, 4)}</option>)}
+            </select>
+            <input className="fld !w-56" type="search" placeholder="Buscar producto o # de venta" aria-label="Buscar" value={q} onChange={(e) => setQ(e.target.value)} />
+          </div>
+        </div>
+        {ready && rows.length === 0 ? (
+          <Empty href="/datos" cta="Cargar Excel de MercadoLibre">No hay ventas con estos filtros.</Empty>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[860px] text-[13px]">
+              <thead>
+                <tr className="border-b border-slate-200 text-left text-slate-600">
+                  <th className="px-1.5 py-2 font-medium">Fecha</th>
+                  <th className="px-1.5 py-2 font-medium">Producto</th>
+                  <th className="px-1.5 py-2 font-medium">Canal</th>
+                  <th className="px-1.5 py-2 text-right font-medium">Cant.</th>
+                  <th className="px-1.5 py-2 text-right font-medium">Precio</th>
+                  <th className="px-1.5 py-2 text-right font-medium">Costo</th>
+                  <th className="px-1.5 py-2 text-right font-medium">Cargos ML + envío</th>
+                  <th className="px-1.5 py-2 text-right font-medium">Te quedó</th>
+                  <th className="px-1.5 py-2"><span className="sr-only">Acciones</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.slice(0, limit).map((s) => (
+                  <tr key={s.id} className="border-b border-slate-100">
+                    <td className="num px-1.5 py-2 text-slate-600">{formatDate(s.date)}</td>
+                    <td className="px-1.5 py-2">{s.productName}{s.mlOrderId && <span className="block text-xs text-slate-500">#{s.mlOrderId}</span>}</td>
+                    <td className="px-1.5 py-2"><ChannelBadge channel={s.channel} /></td>
+                    <td className="num px-1.5 py-2 text-right">{s.qty}</td>
+                    <td className="num px-1.5 py-2 text-right">{money(s.total)}</td>
+                    <td className="num px-1.5 py-2 text-right">{money(s.cost)}</td>
+                    <td className="num px-1.5 py-2 text-right">{money(s.mlFees + s.shipping)}</td>
+                    <td className={`num px-1.5 py-2 text-right font-bold ${saleNet(s) >= 0 ? "text-good" : "text-bad"}`}>{money(saleNet(s))}</td>
+                    <td className="px-1.5 py-1 text-right whitespace-nowrap">
+                      <button type="button" className="min-h-9 px-2 text-brand-ink hover:underline" onClick={() => setEditing(s)}>Editar</button>
+                      <button type="button" className="min-h-9 px-2 text-slate-500 hover:text-bad" onClick={() => { if (window.confirm(`¿Borrar la venta de ${s.productName}?`)) remove("sales", [s.id]); }}>Borrar</button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {rows.length > limit && (
+              <div className="pt-3 text-center"><Button variant="ghost" onClick={() => setLimit(limit + 200)}>Ver más ({rows.length - limit} restantes)</Button></div>
+            )}
+          </div>
+        )}
+        <span className="text-xs text-slate-500">Las ventas de MercadoLibre entran desde el Excel o la conexión; las de afuera las cargás con el botón naranja.</span>
+      </Card>
+    </>
+  );
+}

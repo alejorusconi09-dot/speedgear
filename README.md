@@ -1,36 +1,31 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# SpeedGear · Panel del negocio
 
-## Getting Started
+App web para ver ventas, costos y rentabilidad de SpeedGear: panel con métricas, ventas de MercadoLibre y por fuera, planilla de productos y costos editable, calculadora de rentabilidad y carga de los Excel de MercadoLibre.
 
-First, run the development server:
+## Probar en tu computadora
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Abrí http://localhost:3000. Sin configurar Supabase funciona en **modo local**: los datos quedan guardados en ese navegador.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Publicar gratis (Vercel + Supabase)
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+1. **Supabase**: creá un proyecto, abrí *SQL Editor*, pegá `supabase/schema.sql` y tocá *Run*.
+   En *Authentication → Users → Add user* creá tu usuario (email y contraseña).
+   En *Authentication → Sign In / Providers* desactivá "Allow new users to sign up".
+2. **Vercel**: importá este repositorio y cargá las variables de entorno:
+   - `NEXT_PUBLIC_SUPABASE_URL`
+   - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+   (están en Supabase → *Project Settings → API*).
+3. Entrá al link de Vercel con tu usuario. La primera vez se cargan solos los productos, costos y gastos de tu Excel.
 
-## Learn More
+## Estructura
 
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- `src/lib/calc.ts`: fórmulas (mismas que el Excel "SpeedGear Costos y margenes").
+- `src/lib/seed.ts`: productos, gastos y parámetros iniciales del Excel.
+- `src/lib/excel.ts`: lectura del reporte de Ventas de MercadoLibre y exportación a Excel.
+- `src/lib/store.ts`: guardado en Supabase (o en el navegador, en modo local).
+- `src/app/*`: pantallas (panel, ventas, productos, calculadora, datos).

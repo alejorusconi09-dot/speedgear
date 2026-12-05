@@ -1,69 +1,191 @@
-import Image from "next/image";
+"use client";
 
-export default function Home() {
+import Link from "next/link";
+import { useMemo, useState } from "react";
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { useData } from "@/components/DataProvider";
+import { Card, ChannelBadge, Empty, Kpi, PageHeader, Segmented } from "@/components/ui";
+import { businessExpenses, byMonth, formatDate, mlResult, money, pct, periodRange, productCost, saleNet, summarize, type Period } from "@/lib/calc";
+
+const ML = "#2563EB";
+const FUERA = "#EA580C";
+
+const short = (n: number) => (Math.abs(n) >= 1e6 ? `$${(n / 1e6).toFixed(1).replace(".", ",")} M` : `$${Math.round(n / 1000)} k`);
+
+export default function Panel() {
+  const { sales, products, expenses, params, ready } = useData();
+  const [period, setPeriod] = useState<Period>("mes");
+
+  const range = periodRange(period);
+  const inRange = useMemo(() => sales.filter((s) => s.date >= range.from && s.date <= range.to), [sales, range.from, range.to]);
+  const sum = summarize(inRange);
+  const fixed = businessExpenses(expenses);
+  const fixedForPeriod = fixed * (range.months || Math.max(1, new Set(sales.map((s) => s.date.slice(0, 7))).size));
+  const profit = sum.net - fixedForPeriod;
+
+  // Objetivo mensual: con el margen de contribución real del período (o 28,7 % del último cierre si no hay ventas).
+  const contribution = sum.total ? sum.net / sum.total : (2018960.97 + 420000) / 8488702.86;
+  const monthSales = summarize(sales.filter((s) => s.date >= periodRange("mes").from && s.date <= periodRange("mes").to));
+  const needed = contribution > 0 ? (fixed + params.objetivo) / contribution : 0;
+  const breakeven = contribution > 0 ? fixed / contribution : 0;
+  const progress = needed ? Math.min(1, monthSales.total / needed) : 0;
+
+  const months = byMonth(sales, 12);
+  const productRows = products
+    .filter((p) => p.active && p.price)
+    .map((p) => {
+      const r = mlResult(p.price!, productCost(p, params).total, params, { cuotas: p.offersCuotas, freeShipping: p.freeShipping });
+      return { name: p.name, net: r.net, margin: r.margin };
+    })
+    .sort((a, b) => b.net - a.net);
+  const maxNet = Math.max(1, ...productRows.map((r) => r.net));
+  const ml = summarize(inRange.filter((s) => s.channel === "ml"));
+  const fuera = summarize(inRange.filter((s) => s.channel === "fuera"));
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
+    <>
+      <PageHeader kicker={period === "todo" ? "Todo el historial" : `${formatDate(range.from)} al ${formatDate(range.to)}`} title="Panel general">
+        <Segmented
+          label="Período"
+          value={period}
+          onChange={setPeriod}
+          options={[
+            { value: "mes", label: "Mes" },
+            { value: "trimestre", label: "Trimestre" },
+            { value: "anio", label: "Año" },
+            { value: "todo", label: "Todo" },
+          ]}
         />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+      </PageHeader>
+
+      <section aria-label="Indicadores" className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        <Kpi label="Ventas brutas" value={money(sum.total)} hint={`${sum.count} ventas · ${sum.units} unidades`} />
+        <Kpi label="Ganancia del negocio" value={money(profit)} tone={profit >= 0 ? "good" : "bad"} hint={`Después de gastos fijos (${money(fixedForPeriod)})`} />
+        <Kpi label="Margen de contribución" value={sum.total ? pct(sum.margin) : "—"} hint="Tras costos, ML, envíos y publicidad" />
+        <Kpi label="Cargos de ML y envíos" value={money(sum.fees + sum.shipping)} hint={sum.total ? pct((sum.fees + sum.shipping) / sum.total) + " de lo vendido" : undefined} />
+      </section>
+
+      <section aria-label="Objetivo del mes" className="rounded-2xl bg-ink p-5 text-white flex flex-col gap-3.5">
+        <div className="flex flex-wrap items-baseline justify-between gap-3">
+          <h2 className="font-display text-lg font-semibold">Objetivo: {money(params.objetivo)} netos por mes</h2>
+          <span className="num text-sm text-slate-300">
+            Este mes vendiste {money(monthSales.total)} de {money(needed)} necesarios
+          </span>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+        <div className="relative h-3.5 rounded-full bg-slate-700" role="progressbar" aria-valuenow={Math.round(progress * 100)} aria-valuemin={0} aria-valuemax={100} aria-label="Avance hacia el objetivo">
+          <div className="h-3.5 rounded-full bg-fuera" style={{ width: `${progress * 100}%` }} />
+          {needed > 0 && <div title="Punto de equilibrio" className="absolute -top-1.5 h-[26px] w-0.5 bg-white" style={{ left: `${Math.min(100, (breakeven / needed) * 100)}%` }} />}
         </div>
-      </main>
-    </div>
+        <div className="flex flex-wrap gap-5 text-[13px] text-slate-300">
+          <span className="num"><strong className="text-white">{Math.round(progress * 100)} %</strong> del objetivo</span>
+          <span className="num">Punto de equilibrio (línea blanca): <strong className="text-white">{money(breakeven)}</strong> en ventas</span>
+          <span className="num">Margen usado: <strong className="text-white">{pct(contribution)}</strong>{sum.total ? "" : " (último cierre)"}</span>
+        </div>
+      </section>
+
+      <div className="grid gap-4 xl:grid-cols-2">
+        <Card
+          title="Ventas por mes"
+          action={
+            <div className="flex gap-3.5 text-xs text-slate-700">
+              <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-[3px]" style={{ background: ML }} />MercadoLibre</span>
+              <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-[3px]" style={{ background: FUERA }} />Por fuera</span>
+            </div>
+          }
+        >
+          {ready && months.length === 0 ? (
+            <Empty href="/datos" cta="Cargar un Excel de MercadoLibre">Todavía no hay ventas cargadas.</Empty>
+          ) : (
+            <div className="h-64">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={months} margin={{ top: 8, right: 4, left: 4, bottom: 0 }} barCategoryGap="25%">
+                  <CartesianGrid vertical={false} stroke="#E2E8F0" />
+                  <XAxis dataKey="label" tickLine={false} axisLine={{ stroke: "#CBD5E1" }} tick={{ fontSize: 12, fill: "#475569" }} />
+                  <YAxis tickFormatter={short} tickLine={false} axisLine={false} tick={{ fontSize: 12, fill: "#475569" }} width={56} />
+                  <Tooltip formatter={(v, n) => [money(Number(v)), n === "ml" ? "MercadoLibre" : "Por fuera"]} cursor={{ fill: "#F1F5F9" }} />
+                  <Bar dataKey="ml" stackId="a" fill={ML} stroke="#fff" strokeWidth={1} />
+                  <Bar dataKey="fuera" stackId="a" fill={FUERA} stroke="#fff" strokeWidth={1} radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </Card>
+
+        <Card title="Te queda por venta en ML" action={<Link href="/productos" className="text-[13px] font-medium text-brand-ink hover:underline">Ver planilla</Link>}>
+          <div className="flex flex-col gap-2">
+            {productRows.slice(0, 10).map((r) => (
+              <div key={r.name} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)_auto] items-center gap-2.5 text-[13px]" title={`${r.name}: ${money(r.net)} (${pct(r.margin)})`}>
+                <span className="truncate">{r.name}</span>
+                <div className="h-2.5 rounded bg-slate-100">
+                  <div className="h-2.5 rounded" style={{ width: `${Math.max(0, (r.net / maxNet) * 100)}%`, background: ML }} />
+                </div>
+                <span className="num w-[110px] text-right font-semibold">
+                  {money(r.net)} <span className={`font-normal ${r.margin < 0.3 ? "text-bad" : "text-slate-600"}`}>{pct(r.margin, 0)}</span>
+                </span>
+              </div>
+            ))}
+          </div>
+          <span className="text-xs text-slate-500">
+            Precio − costo − comisión {pct(params.comision, 0)} − cuotas {pct(params.cuotas, 0)} − envío {money(params.envio)}. Antes de publicidad y gastos fijos.
+          </span>
+        </Card>
+      </div>
+
+      <div className="grid gap-4 xl:grid-cols-2">
+        <Card title="MercadoLibre vs. por fuera">
+          {sum.total ? (
+            <>
+              <div className="flex h-4 gap-0.5 overflow-hidden rounded-lg">
+                <div style={{ flex: ml.total, background: ML }} />
+                <div style={{ flex: fuera.total, background: FUERA }} />
+              </div>
+              <div className="grid grid-cols-2 gap-4 text-sm">
+                {[
+                  { label: "MercadoLibre", s: ml, c: ML },
+                  { label: "Por fuera", s: fuera, c: FUERA },
+                ].map(({ label, s, c }) => (
+                  <div key={label} className="flex flex-col gap-1">
+                    <span className="flex items-center gap-1.5 font-semibold"><span className="h-2.5 w-2.5 rounded-[3px]" style={{ background: c }} />{label} · {pct(sum.total ? s.total / sum.total : 0, 0)}</span>
+                    <span className="num">Vendido {money(s.total)}</span>
+                    <span className="num">Te quedó {money(s.net)} ({pct(s.margin, 0)})</span>
+                  </div>
+                ))}
+              </div>
+            </>
+          ) : (
+            <Empty>No hay ventas en este período.</Empty>
+          )}
+        </Card>
+
+        <Card title="Últimas ventas" action={<Link href="/ventas" className="text-[13px] font-medium text-brand-ink hover:underline">Ver todas</Link>}>
+          {sales.length === 0 ? (
+            <Empty href="/ventas" cta="Registrar una venta">Todavía no hay ventas.</Empty>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[420px] text-[13px]">
+                <thead>
+                  <tr className="text-left text-slate-600">
+                    <th className="px-1 py-1.5 font-medium">Fecha</th>
+                    <th className="px-1 py-1.5 font-medium">Producto</th>
+                    <th className="px-1 py-1.5 font-medium">Canal</th>
+                    <th className="px-1 py-1.5 text-right font-medium">Te quedó</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sales.slice(0, 6).map((s) => (
+                    <tr key={s.id} className="border-t border-slate-100">
+                      <td className="num px-1 py-2 text-slate-600">{formatDate(s.date)}</td>
+                      <td className="px-1 py-2">{s.productName}</td>
+                      <td className="px-1 py-2"><ChannelBadge channel={s.channel} /></td>
+                      <td className="num px-1 py-2 text-right font-semibold">{money(saleNet(s))}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+      </div>
+    </>
   );
 }

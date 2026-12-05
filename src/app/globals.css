@@ -1,26 +1,36 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-inter);
+  --font-display: var(--font-grotesk);
+  --color-ink: #0f172a;
+  --color-ground: #f4f5f7;
+  --color-ml: #2563eb;
+  --color-ml-soft: #dbeafe;
+  --color-ml-ink: #1e3a8a;
+  --color-fuera: #f97316;
+  --color-fuera-soft: #ffedd5;
+  --color-fuera-ink: #9a3412;
+  --color-brand: #ea580c;
+  --color-brand-ink: #c2410c;
+  --color-good: #15803d;
+  --color-bad: #b91c1c;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
+html, body { background: var(--color-ground); color: var(--color-ink); }
+.num { font-variant-numeric: tabular-nums; }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+/* Celda editable estilo planilla: amarillo con texto azul, como en el Excel */
+.cell {
+  width: 100%; min-height: 34px; padding: 0 8px; box-sizing: border-box;
+  border: 1px solid #fcd34d; border-radius: 6px; background: #fef9c3;
+  color: #1d4ed8; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums;
 }
+.cell:focus { outline: 2px solid #2563eb; outline-offset: 1px; background: #fff; }
+.cell-text { text-align: left; }
+
+.fld {
+  width: 100%; min-height: 44px; padding: 0 12px; box-sizing: border-box;
+  border: 1px solid #cbd5e1; border-radius: 10px; background: #fff; color: #0f172a; font-size: 15px;
+}
+.fld:focus { outline: 2px solid #2563eb; outline-offset: 1px; }

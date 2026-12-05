@@ -1,0 +1,187 @@
+import * as XLSX from "xlsx-js-style";
+import { gramCost, mlResult, productCost } from "./calc";
+import type { Expense, Params, Product, Sale } from "./types";
+
+const norm = (s: unknown) =>
+  String(s ?? "")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+
+const MONTHS: Record<string, number> = { enero: 1, febrero: 2, marzo: 3, abril: 4, mayo: 5, junio: 6, julio: 7, agosto: 8, septiembre: 9, setiembre: 9, octubre: 10, noviembre: 11, diciembre: 12 };
+
+/** "4 de diciembre de 2026 14:20 hs." · "04/12/2026" · Date · número de Excel → "2026-12-04" */
+export function parseDate(v: unknown): string | null {
+  if (v == null || v === "") return null;
+  if (v instanceof Date && !Number.isNaN(v.getTime())) return v.toISOString().slice(0, 10);
+  if (typeof v === "number") {
+    const d = XLSX.SSF.parse_date_code(v);
+    return d ? `${d.y}-${String(d.m).padStart(2, "0")}-${String(d.d).padStart(2, "0")}` : null;
+  }
+  const s = norm(v);
+  let m = s.match(/(\d{1,2}) de ([a-z]+) de (\d{4})/);
+  if (m && MONTHS[m[2]]) return `${m[3]}-${String(MONTHS[m[2]]).padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+  m = s.match(/(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})/);
+  if (m) return `${m[3].length === 2 ? "20" + m[3] : m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+  m = s.match(/(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+  return null;
+}
+
+/** "$ 46.000,50" · "-6300" · 46000 → número */
+export function parseNum(v: unknown): number {
+  if (typeof v === "number") return v;
+  const s = String(v ?? "").replace(/[^\d,.-]/g, "");
+  if (!s) return 0;
+  const n = s.includes(",") ? s.replace(/\./g, "").replace(",", ".") : /\.\d{3}(\.|$)/.test(s) ? s.replace(/\./g, "") : s;
+  return Number(n) || 0;
+}
+
+type Col = "order" | "date" | "status" | "units" | "income" | "fees" | "shipIncome" | "shipCost" | "refunds" | "total" | "itemId" | "title" | "unitPrice" | "buyer";
+
+const MATCHERS: [Col, (h: string) => boolean][] = [
+  ["order", (h) => h.startsWith("# de venta") || h === "numero de venta" || h === "id de venta" || h === "order id"],
+  ["date", (h) => h.startsWith("fecha de venta") || h === "fecha"],
+  ["status", (h) => h === "estado"],
+  ["units", (h) => h === "unidades" || h === "cantidad"],
+  ["income", (h) => h.startsWith("ingresos por productos")],
+  ["fees", (h) => h.startsWith("cargo por venta")],
+  ["shipIncome", (h) => h.startsWith("ingresos por envio")],
+  ["shipCost", (h) => h.startsWith("costos de envio")],
+  ["refunds", (h) => h.startsWith("anulaciones y reembolsos")],
+  ["total", (h) => h.startsWith("total")],
+  ["itemId", (h) => h.startsWith("# de publicacion") || h === "id de publicacion"],
+  ["title", (h) => h.startsWith("titulo de la publicacion") || h === "titulo"],
+  ["unitPrice", (h) => h.startsWith("precio unitario")],
+  ["buyer", (h) => h === "comprador"],
+];
+
+export type ParsedSale = Sale & { matched: boolean; cancelled: boolean; duplicate: boolean };
+export type ParseResult = { kind: string; sheet: string; rows: ParsedSale[]; headerRow: number; missing: Col[] };
+
+export async function parseMlSalesFile(file: File, products: Product[], params: Params, existing: Sale[]): Promise<ParseResult> {
+  const wb = XLSX.read(await file.arrayBuffer(), { type: "array", cellDates: true });
+  const existingIds = new Set(existing.map((s) => s.mlOrderId).filter(Boolean));
+  const byItem = new Map(products.filter((p) => p.mlItemId).map((p) => [p.mlItemId.toUpperCase(), p]));
+  const byName = products.map((p) => ({ p, n: norm(p.name) }));
+
+  for (const sheet of wb.SheetNames) {
+    const grid = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[sheet], { header: 1, raw: true, defval: "" });
+    // Buscar la fila de encabezados (ML pone varias filas de título arriba).
+    let headerRow = -1;
+    const cols: Partial<Record<Col, number>> = {};
+    for (let r = 0; r < Math.min(grid.length, 40); r++) {
+      const hs = (grid[r] ?? []).map(norm);
+      const found: Partial<Record<Col, number>> = {};
+      hs.forEach((h, i) => {
+        for (const [c, f] of MATCHERS) if (found[c] == null && h && f(h)) found[c] = i;
+      });
+      if (found.order != null && found.date != null) {
+        headerRow = r;
+        Object.assign(cols, found);
+        break;
+      }
+    }
+    if (headerRow < 0) continue;
+
+    const get = (row: unknown[], c: Col) => (cols[c] == null ? "" : row[cols[c]!]);
+    const rows: ParsedSale[] = [];
+    for (const row of grid.slice(headerRow + 1)) {
+      const order = String(get(row, "order")).trim();
+      const date = parseDate(get(row, "date"));
+      if (!order || !date) continue;
+      const units = parseNum(get(row, "units")) || 1;
+      const title = String(get(row, "title") ?? "").trim();
+      const itemId = String(get(row, "itemId") ?? "").trim().toUpperCase();
+      if (!title && !itemId && !parseNum(get(row, "income"))) continue; // fila resumen de un paquete
+      const status = String(get(row, "status") ?? "");
+      const income = parseNum(get(row, "income")) || parseNum(get(row, "unitPrice")) * units;
+      const fees = Math.abs(parseNum(get(row, "fees")));
+      const shipCost = Math.abs(parseNum(get(row, "shipCost"))) - Math.abs(parseNum(get(row, "shipIncome")));
+      const product = byItem.get(itemId) ?? byName.find((x) => x.n && norm(title).includes(x.n))?.p ?? null;
+      const cost = product ? productCost(product, params).total * units : 0;
+      const id = `ml-${order}${itemId ? "-" + itemId : ""}`;
+      rows.push({
+        id,
+        date,
+        productId: product?.id ?? null,
+        productName: product?.name ?? (title || itemId || "Sin título"),
+        channel: "ml",
+        qty: units,
+        total: income,
+        cost,
+        mlFees: fees,
+        shipping: Math.max(0, shipCost),
+        ads: 0,
+        payment: "MercadoLibre",
+        mlOrderId: order,
+        status,
+        source: "excel",
+        note: title && product ? title : "",
+        matched: !!product,
+        cancelled: /cancel|devuel|reembols/i.test(status),
+        duplicate: existingIds.has(order),
+      });
+    }
+    const missing = (["income", "fees", "shipCost", "itemId", "title"] as Col[]).filter((c) => cols[c] == null);
+    return { kind: "Reporte de ventas de MercadoLibre", sheet, rows, headerRow: headerRow + 1, missing };
+  }
+  throw new Error("No encontré las columnas \"# de venta\" y \"Fecha de venta\". ¿Es el reporte de Ventas de MercadoLibre?");
+}
+
+/** Exporta la planilla completa a un .xlsx con el mismo formato de colores que tu Excel. */
+export function exportWorkbook(products: Product[], expenses: Expense[], params: Params) {
+  const head = { font: { bold: true, color: { rgb: "FFFFFF" } }, fill: { fgColor: { rgb: "0F172A" } } };
+  const input = { font: { color: { rgb: "1D4ED8" }, bold: true }, fill: { fgColor: { rgb: "FEF9C3" } } };
+  const style = (ws: XLSX.WorkSheet, inputCols: number[], rows: number) => {
+    const range = XLSX.utils.decode_range(ws["!ref"]!);
+    for (let c = range.s.c; c <= range.e.c; c++) {
+      const h = ws[XLSX.utils.encode_cell({ r: 0, c })];
+      if (h) h.s = head;
+      for (let r = 1; r <= rows; r++) {
+        const cell = ws[XLSX.utils.encode_cell({ r, c })];
+        if (cell && inputCols.includes(c)) cell.s = input;
+      }
+    }
+    ws["!cols"] = Array.from({ length: range.e.c + 1 }, (_, i) => ({ wch: i === 0 ? 38 : 16 }));
+  };
+
+  const margen = products.map((p) => {
+    const cost = productCost(p, params).total;
+    const r = p.price ? mlResult(p.price, cost, params, { cuotas: p.offersCuotas, freeShipping: p.freeShipping }) : null;
+    return {
+      Producto: p.name, "Publicación": p.mlItemId, "Precio ML": p.price ?? "", "Costo del producto": Math.round(cost),
+      "Comisión ML": r ? Math.round(r.commission) : "", "¿Cuotas?": p.offersCuotas ? "Sí" : "No", "Costo cuotas": r ? Math.round(r.cuotas) : "",
+      "¿Envío gratis?": p.freeShipping ? "Sí" : "No", "Envío": r ? r.shipping : "", "Te queda": r ? Math.round(r.net) : "",
+      Margen: r ? Math.round(r.margin * 1000) / 10 + " %" : "", "Precio por fuera": p.directPrice ?? "", Activo: p.active ? "Sí" : "No", Nota: p.note,
+    };
+  });
+  const costos = products.map((p) => {
+    const c = productCost(p, params);
+    return {
+      Producto: p.name, Unidades: p.units, "Cuadro USD c/u": p.frameUsd || "", "Cuadro ARS": Math.round(c.frame), Gramos: p.grams || "",
+      Filamento: Math.round(c.filament), Insumos: p.items.map((i) => `${i.name}: ${i.amount}`).join(" · "), "Total insumos": c.items,
+      "Costo fijo": p.fixedCost ?? "", "Costo venta": Math.round(c.total), "Por unidad": Math.round(c.perUnit),
+    };
+  });
+  const gastos = expenses.map((e) => ({ Concepto: e.name, "Monto mensual": e.amount, Tipo: e.type, Nota: e.note }));
+  const pars = [
+    ["Dólar del importador", params.dolar], ["Rollo de filamento", params.rollo], ["Peso del rollo (g)", params.pesoRollo],
+    ["Porcentaje de falla", params.falla], ["Costo por gramo con falla", gramCost(params)], ["Comisión ML", params.comision],
+    ["Costo por ofrecer cuotas", params.cuotas], ["Envío gratis promedio", params.envio], ["Objetivo de ganancia mensual", params.objetivo],
+  ].map(([Concepto, Valor]) => ({ Concepto, Valor }));
+
+  const wb = XLSX.utils.book_new();
+  const add = (name: string, rows: object[], inputs: number[]) => {
+    const ws = XLSX.utils.json_to_sheet(rows);
+    style(ws, inputs, rows.length);
+    XLSX.utils.book_append_sheet(wb, ws, name);
+  };
+  add("Margen ML", margen, [2, 5, 7, 11]);
+  add("Costos", costos, [1, 2, 4, 8]);
+  add("Gastos fijos", gastos, [1, 2]);
+  add("Parametros", pars, [1]);
+  XLSX.writeFile(wb, `SpeedGear ${new Date().toISOString().slice(0, 10)}.xlsx`);
+}
