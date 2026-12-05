@@ -23,10 +23,10 @@ export default function Panel() {
   const fixedForPeriod = fixed * (range.months || Math.max(1, new Set(sales.map((s) => s.date.slice(0, 7))).size));
   const profit = sum.net - fixedForPeriod;
 
-  // Objetivo mensual: con el margen de contribución real del período (o 28,7 % del último cierre si no hay ventas).
-  const contribution = sum.total ? sum.net / sum.total : (2018960.97 + 420000) / 8488702.86;
+  // Objetivo mensual: siempre con el cierre actual (8 al 7), sin importar el período elegido arriba.
   const cierre = periodRange("cierre");
   const monthSales = summarize(sales.filter((s) => s.date >= cierre.from && s.date <= cierre.to));
+  const contribution = monthSales.total ? monthSales.net / monthSales.total : (2018960.97 + 420000) / 8488702.86;
   const needed = contribution > 0 ? (fixed + params.objetivo) / contribution : 0;
   const breakeven = contribution > 0 ? fixed / contribution : 0;
   const progress = needed ? Math.min(1, monthSales.total / needed) : 0;
@@ -81,7 +81,7 @@ export default function Panel() {
         <div className="flex flex-wrap gap-5 text-[13px] text-slate-300">
           <span className="num"><strong className="text-white">{Math.round(progress * 100)} %</strong> del objetivo</span>
           <span className="num">Punto de equilibrio (línea blanca): <strong className="text-white">{money(breakeven)}</strong> en ventas</span>
-          <span className="num">Margen usado: <strong className="text-white">{pct(contribution)}</strong>{sum.total ? "" : " (último cierre)"}</span>
+          <span className="num">Margen usado: <strong className="text-white">{pct(contribution)}</strong>{monthSales.total ? "" : " (último cierre)"}</span>
         </div>
       </section>
 
