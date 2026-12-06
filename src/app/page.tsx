@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useData } from "@/components/DataProvider";
 import { Imprevistos } from "@/components/Imprevistos";
+import { RealByProduct } from "@/components/RealByProduct";
 import { Card, ChannelBadge, Empty, Kpi, PageHeader, Segmented } from "@/components/ui";
 import { businessExpenses, byMonth, cierreAds, cierreExpenses, unexpectedIn, unexpectedReserve, formatDate, mlResult, money, pct, periodRange, productCost, saleNet, summarize, type Period } from "@/lib/calc";
 
@@ -227,6 +228,8 @@ export default function Panel() {
             </div>
           )}
         </Card>
+
+        <RealByProduct sales={inRange} products={products} params={params} invoices={invoices} />
 
         <Imprevistos from={range.from} to={range.to} months={nMonths} title={period === "todo" ? "Gastos imprevistos" : `Gastos imprevistos (${formatDate(range.from)} al ${formatDate(range.to)})`} />
       </div>
