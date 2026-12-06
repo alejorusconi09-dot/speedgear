@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useState } from "react";
+import { MlConnect } from "@/components/MlConnect";
 import { useData } from "@/components/DataProvider";
 import { Button, Card, PageHeader } from "@/components/ui";
 import { formatDate, money, newId, today } from "@/lib/calc";
@@ -160,12 +161,9 @@ export default function Datos() {
       <div className="grid gap-4 xl:grid-cols-2 items-start">
         <Importer />
         <div className="flex flex-col gap-4">
-          <Card title="Conexión en tiempo real con MercadoLibre" action={<span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">Próximamente</span>}>
-            <p className="text-sm text-slate-700">
-              Cuando la app esté publicada, vas a poder conectar tu cuenta: cada venta nueva entra sola con la comisión y el envío reales, y se suman las visitas de cada publicación.
-            </p>
-            <Button variant="dark" disabled>Conectar con MercadoLibre</Button>
-          </Card>
+          <Suspense>
+            <MlConnect />
+          </Suspense>
           <Card title="Archivos cargados">
             {imports.length === 0 ? (
               <span className="text-sm text-slate-500">Todavía no cargaste ningún archivo.</span>
