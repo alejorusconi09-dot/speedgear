@@ -1,7 +1,7 @@
 // Generado desde "SpeedGear Costos y margenes.xlsx" (04/12/2026).
 import type { Expense, Params, Product } from "./types";
 
-export const seedParams: Params = {"id": "params", "dolar": 1650, "rollo": 20000, "pesoRollo": 1000, "falla": 0.1, "comision": 0.15, "cuotas": 0.09, "envio": 11200, "objetivo": 3000000};
+export const seedParams: Params = {"id": "params", "dolar": 1650, "rollo": 20000, "pesoRollo": 1000, "falla": 0.1, "comision": 0.15, "cuotas": 0.09, "envio": 11200, "objetivo": 3000000, "kwh": 340, "printerW": 95};
 
 export const seedProducts: Product[] = [
  {

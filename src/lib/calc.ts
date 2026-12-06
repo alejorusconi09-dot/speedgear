@@ -13,10 +13,13 @@ export const pct = (n: number | null | undefined, digits = 1) =>
 
 /** Costo por gramo de filamento incluyendo el porcentaje de falla. */
 export const gramCost = (p: Params) => (p.pesoRollo ? p.rollo / p.pesoRollo : 0) * (1 + p.falla);
+/** Costo de luz por hora de impresión: kW de la impresora × precio del kWh. */
+export const hourCost = (p: Params) => ((p.printerW ?? 95) / 1000) * (p.kwh ?? 340);
 
 export type CostBreakdown = {
   frame: number;
   filament: number;
+  light: number;
   items: number;
   total: number; // costo de una venta (todas las unidades del combo)
   computed: number; // cuadro + filamento + insumos (aunque haya costo fijo)
@@ -27,10 +30,11 @@ export function productCost(prod: Product, params: Params): CostBreakdown {
   const units = prod.units || 1;
   const frame = prod.frameUsd ? prod.frameUsd * params.dolar * units : prod.frameArs || 0;
   const filament = (prod.grams || 0) * gramCost(params);
+  const light = (prod.printHours || 0) * hourCost(params);
   const items = prod.items.reduce((a, i) => a + (Number(i.amount) || 0), 0);
-  const computed = frame + filament + items;
+  const computed = frame + filament + light + items;
   const total = prod.fixedCost != null ? prod.fixedCost : computed;
-  return { frame, filament, items, total, computed, perUnit: total / units };
+  return { frame, filament, light, items, total, computed, perUnit: total / units };
 }
 
 export type MlResult = {

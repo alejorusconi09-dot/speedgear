@@ -13,6 +13,7 @@ import {
 import {
   formatDate,
   gramCost,
+  hourCost,
   money,
   newId,
   pct,
@@ -55,10 +56,17 @@ function SaleForm({ initial, onDone }: { initial?: Sale; onDone: () => void }) {
     initial?.grams != null ? "3d" : "lista",
   );
   const g = gramCost(params);
+  const h = hourCost(params);
+  const [hoursTxt, setHoursTxt] = useState(
+    initial?.hours ? String(initial.hours).replace(".", ",") : "",
+  );
   const set3d = (patch: Partial<Sale>) =>
     setS((x) => {
       const y = { ...x, ...patch };
-      return { ...y, cost: Math.round((y.grams ?? 0) * y.qty * g) };
+      return {
+        ...y,
+        cost: Math.round((y.grams ?? 0) * y.qty * g + (y.hours ?? 0) * h),
+      };
     });
   const switchMode = (m: "lista" | "3d") => {
     setMode(m);
@@ -70,10 +78,11 @@ function SaleForm({ initial, onDone }: { initial?: Sale; onDone: () => void }) {
         total: 0,
         cost: 0,
         grams: 0,
+        hours: 0,
         qty: 1,
       }));
     else {
-      setS((x) => ({ ...x, grams: undefined }));
+      setS((x) => ({ ...x, grams: undefined, hours: undefined }));
       if (active[0]) pickProduct(active[0].id);
     }
   };
@@ -181,11 +190,24 @@ function SaleForm({ initial, onDone }: { initial?: Sale; onDone: () => void }) {
               }
             />
           </label>
+          <label className="flex flex-col gap-1.5 text-[13px] font-medium">
+            Horas de impresión (total)
+            <input
+              className="fld num"
+              inputMode="decimal"
+              placeholder="Ej: 6,5"
+              value={hoursTxt}
+              onChange={(e) => {
+                setHoursTxt(e.target.value);
+                set3d({ hours: Number(e.target.value.replace(",", ".")) || 0 });
+              }}
+            />
+          </label>
           <label
             className="flex flex-col gap-1.5 text-[13px] font-medium"
             title={`${money(g)} por gramo (rollo ${money(params.rollo)} de ${params.pesoRollo} g + ${Math.round(params.falla * 100)} % de falla)`}
           >
-            Costo del filamento
+            Costo (filamento + luz)
             <input
               className="fld num"
               inputMode="decimal"
@@ -193,8 +215,9 @@ function SaleForm({ initial, onDone }: { initial?: Sale; onDone: () => void }) {
               onChange={(e) => set({ cost: n(e.target.value) })}
             />
             <span className="text-[11px] font-normal text-slate-500 num">
-              {s.qty} × {s.grams || 0} g × {money(g)}/g · podés sumarle otros
-              costos
+              {s.qty} × {s.grams || 0} g × {money(g)}/g
+              {s.hours ? ` + ${s.hours} h × ${money(h)}/h de luz` : ""} · podés
+              sumarle otros costos
             </span>
           </label>
         </>

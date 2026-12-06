@@ -8,6 +8,8 @@ export type Params = {
   cuotas: number; // costo por ofrecer cuotas, 0.09
   envio: number; // envío gratis promedio por venta, ARS
   objetivo: number; // ganancia neta mensual buscada, ARS
+  kwh?: number; // precio del kWh de luz, ARS
+  printerW?: number; // consumo de la impresora imprimiendo, W
 };
 
 export type CostItem = { name: string; amount: number };
@@ -29,6 +31,8 @@ export type Product = {
   freeShipping: boolean;
   active: boolean;
   note: string;
+  /** Horas de impresión 3D por venta (para el costo de luz). */
+  printHours?: number;
 };
 
 export type Expense = {
@@ -71,6 +75,8 @@ export type Sale = {
   note: string;
   /** Impresión 3D a pedido: gramos de filamento por pieza. */
   grams?: number;
+  /** Impresión 3D a pedido: horas de impresión en total (para la luz). */
+  hours?: number;
 };
 
 export type ImportLog = {

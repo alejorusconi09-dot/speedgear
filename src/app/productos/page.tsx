@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useData } from "@/components/DataProvider";
 import { Button, Card, NumCell, PageHeader } from "@/components/ui";
-import { businessExpenses, formatDate, gramCost, recentCierres, mlResult, money, newId, pct, personalExpenses, productCost } from "@/lib/calc";
+import { businessExpenses, formatDate, gramCost, hourCost, recentCierres, mlResult, money, newId, pct, personalExpenses, productCost } from "@/lib/calc";
 import { exportWorkbook, parseMlInvoiceFile, parseProductsFile, type InvoiceResult } from "@/lib/excel";
 import { seedProducts } from "@/lib/seed";
 import type { Expense, Params, Product } from "@/lib/types";
@@ -50,6 +50,7 @@ function ProductEditor({ product, onClose }: { product: Product; onClose: () => 
         <label className="flex flex-col gap-1.5 text-[13px] font-medium">Cuadro importado (USD c/u)<NumCell className="fld num" label="Cuadro USD" value={p.frameUsd} onCommit={(v) => set({ frameUsd: v ?? 0 })} /></label>
         <label className="flex flex-col gap-1.5 text-[13px] font-medium">Cuadro en pesos (total)<NumCell className="fld num" label="Cuadro ARS" value={p.frameArs} onCommit={(v) => set({ frameArs: v ?? 0 })} /></label>
         <label className="flex flex-col gap-1.5 text-[13px] font-medium">Gramos de filamento<NumCell className="fld num" label="Gramos" value={p.grams} onCommit={(v) => set({ grams: v ?? 0 })} /></label>
+        <label className="flex flex-col gap-1.5 text-[13px] font-medium">Horas de impresión (luz)<NumCell className="fld num" label="Horas de impresión" placeholder="0" value={p.printHours ?? null} onCommit={(v) => set({ printHours: v ?? 0 })} /></label>
       </div>
 
       <div className="flex flex-col gap-2">
@@ -79,7 +80,7 @@ function ProductEditor({ product, onClose }: { product: Product; onClose: () => 
       {p.fixedCost != null && (
         <div className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm">
           <span className="num">
-            Estás usando el <strong>costo fijo de {money(p.fixedCost)}</strong>, así que el cuadro, el filamento y los insumos de arriba <strong>no se suman</strong>. Con el cálculo daría <strong>{money(c.computed)}</strong> (cuadro {money(c.frame)} + filamento {money(c.filament)} + insumos {money(c.items)}).
+            Estás usando el <strong>costo fijo de {money(p.fixedCost)}</strong>, así que el cuadro, el filamento y los insumos de arriba <strong>no se suman</strong>. Con el cálculo daría <strong>{money(c.computed)}</strong> (cuadro {money(c.frame)} + filamento {money(c.filament)}{c.light ? ` + luz ${money(c.light)}` : ""} + insumos {money(c.items)}).
           </span>
           <Button variant="dark" onClick={() => set({ fixedCost: null })}>Usar el cálculo</Button>
         </div>
@@ -87,6 +88,7 @@ function ProductEditor({ product, onClose }: { product: Product; onClose: () => 
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-xl bg-slate-50 p-3 text-sm">
         <span className="num">Costo por venta: <strong>{money(c.total)}</strong>{p.units > 1 && <> ({money(c.perUnit)} c/u)</>}</span>
         {p.grams > 0 && <span className="num">Filamento: {money(c.filament)}</span>}
+        {c.light > 0 && <span className="num">Luz: {money(c.light)}</span>}
         {r && <span className="num">Te queda en ML: <strong className={r.margin < 0.3 ? "text-bad" : "text-good"}>{money(r.net)} ({pct(r.margin)})</strong></span>}
       </div>
 
@@ -367,6 +369,8 @@ function Parametros() {
     { k: "cuotas", label: "Costo por ofrecer cuotas", hint: "solo si la publicación ofrece cuotas", percent: true },
     { k: "envio", label: "Envío gratis promedio", hint: "ARS por venta" },
     { k: "objetivo", label: "Objetivo de ganancia mensual", hint: "neto, después de gastos del negocio" },
+    { k: "kwh", label: "Precio del kWh de luz", hint: "ARS, de tu factura de EPEC" },
+    { k: "printerW", label: "Consumo de la impresora", hint: "W imprimiendo (A1 con PLA ≈ 95)" },
   ];
   return (
     <div className="flex flex-col gap-3">
@@ -379,7 +383,7 @@ function Parametros() {
           </label>
         ))}
       </div>
-      <span className="num rounded-xl bg-slate-50 p-3 text-sm">Costo por gramo con falla: <strong>{money(gramCost(params) * 100)}</strong> cada 100 g</span>
+      <span className="num rounded-xl bg-slate-50 p-3 text-sm">Costo por gramo con falla: <strong>{money(gramCost(params) * 100)}</strong> cada 100 g · Luz: <strong>{money(hourCost(params))}</strong> por hora de impresión</span>
     </div>
   );
 }
