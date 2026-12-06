@@ -22,6 +22,8 @@ import {
   today,
 } from "@/lib/calc";
 import type { Channel, Sale } from "@/lib/types";
+import { QUICK_RANGES, rangeLabel, rangeOf } from "@/lib/periods";
+import { SalesMovement } from "@/components/SalesMovement";
 
 type Filter = "todas" | Channel;
 
@@ -510,19 +512,21 @@ export default function Ventas() {
     () => [...new Set(sales.map((s) => s.date.slice(0, 7)))].sort().reverse(),
     [sales],
   );
-  const rows = useMemo(
-    () =>
-      sales.filter(
-        (s) =>
-          (filter === "todas" || s.channel === filter) &&
-          (!month || s.date.startsWith(month)) &&
-          (!q ||
-            s.productName.toLowerCase().includes(q.toLowerCase()) ||
-            (s.mlOrderId ?? "").includes(q)),
-      ),
-    [sales, filter, q, month],
-  );
-  const scoped = sales.filter((s) => !month || s.date.startsWith(month));
+  const period = rangeOf(month);
+  const inPeriod = (s: Sale) =>
+    !period || (s.date >= period.from && s.date <= period.to);
+  const rows = useMemo(() => {
+    const pr = rangeOf(month);
+    return sales.filter(
+      (s) =>
+        (filter === "todas" || s.channel === filter) &&
+        (!pr || (s.date >= pr.from && s.date <= pr.to)) &&
+        (!q ||
+          s.productName.toLowerCase().includes(q.toLowerCase()) ||
+          (s.mlOrderId ?? "").includes(q)),
+    );
+  }, [sales, filter, q, month]);
+  const scoped = sales.filter(inPeriod);
   const ml = summarize(scoped.filter((s) => s.channel === "ml"));
   const fu = summarize(scoped.filter((s) => s.channel === "fuera"));
   const total = ml.total + fu.total;
@@ -530,11 +534,7 @@ export default function Ventas() {
   return (
     <>
       <PageHeader
-        kicker={
-          month
-            ? `Mes ${month.slice(5)}/${month.slice(0, 4)}`
-            : "Todo el historial"
-        }
+        kicker={month ? rangeLabel(month) : "Todo el historial"}
         title="Ventas"
       >
         <RecalcCosts />
@@ -640,6 +640,8 @@ export default function Ventas() {
         </div>
       </section>
 
+      <SalesMovement sales={sales} />
+
       <ProvinceCard
         sales={scoped.filter((s) => s.channel === "ml" && s.province)}
       />
@@ -659,16 +661,22 @@ export default function Ventas() {
           <div className="flex flex-wrap gap-2">
             <select
               className="fld !w-auto"
-              aria-label="Mes"
+              aria-label="Período"
               value={month}
               onChange={(e) => setMonth(e.target.value)}
             >
-              <option value="">Todos los meses</option>
-              {monthsAvail.map((m) => (
-                <option key={m} value={m}>
-                  {m.slice(5)}/{m.slice(0, 4)}
+              {QUICK_RANGES.map((r) => (
+                <option key={r.value} value={r.value}>
+                  {r.label}
                 </option>
               ))}
+              <optgroup label="Meses">
+                {monthsAvail.map((m) => (
+                  <option key={m} value={m}>
+                    {m.slice(5)}/{m.slice(0, 4)}
+                  </option>
+                ))}
+              </optgroup>
             </select>
             <input
               className="fld !w-56"
