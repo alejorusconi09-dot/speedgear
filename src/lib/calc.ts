@@ -19,6 +19,7 @@ export type CostBreakdown = {
   filament: number;
   items: number;
   total: number; // costo de una venta (todas las unidades del combo)
+  computed: number; // cuadro + filamento + insumos (aunque haya costo fijo)
   perUnit: number;
 };
 
@@ -29,7 +30,7 @@ export function productCost(prod: Product, params: Params): CostBreakdown {
   const items = prod.items.reduce((a, i) => a + (Number(i.amount) || 0), 0);
   const computed = frame + filament + items;
   const total = prod.fixedCost != null ? prod.fixedCost : computed;
-  return { frame, filament, items, total, perUnit: total / units };
+  return { frame, filament, items, total, computed, perUnit: total / units };
 }
 
 export type MlResult = {

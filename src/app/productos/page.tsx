@@ -76,6 +76,14 @@ function ProductEditor({ product, onClose }: { product: Product; onClose: () => 
         <label className="flex flex-col gap-1.5 text-[13px] font-medium sm:col-span-2 lg:col-span-4">Nota<input className="fld" value={p.note} onChange={(e) => set({ note: e.target.value })} /></label>
       </div>
 
+      {p.fixedCost != null && (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm">
+          <span className="num">
+            Estás usando el <strong>costo fijo de {money(p.fixedCost)}</strong>, así que el cuadro, el filamento y los insumos de arriba <strong>no se suman</strong>. Con el cálculo daría <strong>{money(c.computed)}</strong> (cuadro {money(c.frame)} + filamento {money(c.filament)} + insumos {money(c.items)}).
+          </span>
+          <Button variant="dark" onClick={() => set({ fixedCost: null })}>Usar el cálculo</Button>
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-xl bg-slate-50 p-3 text-sm">
         <span className="num">Costo por venta: <strong>{money(c.total)}</strong>{p.units > 1 && <> ({money(c.perUnit)} c/u)</>}</span>
         {p.grams > 0 && <span className="num">Filamento: {money(c.filament)}</span>}
