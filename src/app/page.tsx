@@ -94,7 +94,7 @@ export default function Panel() {
 
       <section aria-label="Indicadores" className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         <Kpi label="Ventas brutas" value={money(sum.total)} hint={`${sum.count} ventas · ${sum.units} unidades`} />
-        <Kpi label="Ganancia del negocio" value={money(profit)} tone={profit >= 0 ? "good" : "bad"} hint={`Después de gastos fijos (${money(fixedForPeriod)})${invoices ? ` y factura ML (${money(invoices)})` : period === "cierre" ? " · falta cargar la factura ML" : ""}${overReserve ? ` · imprevistos de más ${money(overReserve)}` : ""}`} />
+        <Kpi label="Ganancia del negocio" hideKey="speedgear-hide-profit" value={money(profit)} tone={profit >= 0 ? "good" : "bad"} hint={`Después de gastos fijos (${money(fixedForPeriod)})${invoices ? ` y factura ML (${money(invoices)})` : period === "cierre" ? " · falta cargar la factura ML" : ""}${overReserve ? ` · imprevistos de más ${money(overReserve)}` : ""}`} />
         <Kpi label="Margen de contribución" value={sum.total ? pct(sum.margin) : "—"} hint="Tras costos, ML, envíos y publicidad" />
         <Kpi label="Cargos de ML y envíos" value={money(sum.fees + sum.shipping)} hint={sum.total ? pct((sum.fees + sum.shipping) / sum.total) + " de lo vendido" : undefined} />
       </section>

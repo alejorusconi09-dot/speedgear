@@ -1,5 +1,7 @@
 "use client";
 
+import { useSyncExternalStore } from "react";
+
 import Link from "next/link";
 
 export function Card({ title, action, children, className = "" }: { title?: React.ReactNode; action?: React.ReactNode; children: React.ReactNode; className?: string }) {
@@ -16,13 +18,50 @@ export function Card({ title, action, children, className = "" }: { title?: Reac
   );
 }
 
-export function Kpi({ label, value, hint, tone }: { label: string; value: string; hint?: string; tone?: "good" | "bad" }) {
+/** Ocultar/mostrar un número con un ojito. Se recuerda en este dispositivo. */
+function useHidden(key?: string) {
+  const subscribe = (cb: () => void) => {
+    window.addEventListener("speedgear-hide", cb);
+    window.addEventListener("storage", cb);
+    return () => {
+      window.removeEventListener("speedgear-hide", cb);
+      window.removeEventListener("storage", cb);
+    };
+  };
+  const hidden = useSyncExternalStore(subscribe, () => (key ? localStorage.getItem(key) === "1" : false), () => false);
+  const toggle = () => {
+    if (!key) return;
+    localStorage.setItem(key, hidden ? "0" : "1");
+    window.dispatchEvent(new Event("speedgear-hide"));
+  };
+  return [hidden, toggle] as const;
+}
+
+function EyeIcon({ off }: { off: boolean }) {
+  return (
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
+      <circle cx="12" cy="12" r="3" />
+      {off && <path d="M3 3l18 18" />}
+    </svg>
+  );
+}
+
+export function Kpi({ label, value, hint, tone, hideKey }: { label: string; value: string; hint?: string; tone?: "good" | "bad"; hideKey?: string }) {
   const color = tone === "good" ? "text-good" : tone === "bad" ? "text-bad" : "";
+  const [hidden, toggle] = useHidden(hideKey);
   return (
     <div className="rounded-2xl border border-slate-200 bg-white p-4 flex flex-col gap-1 min-w-0">
-      <span className="text-[13px] text-slate-600">{label}</span>
-      <span className={`num font-display text-2xl sm:text-[28px] font-bold truncate ${color}`}>{value}</span>
-      {hint && <span className="text-xs text-slate-600">{hint}</span>}
+      <div className="flex items-start justify-between gap-2">
+        <span className="text-[13px] text-slate-600">{label}</span>
+        {hideKey && (
+          <button type="button" onClick={toggle} className="-m-2 p-2 text-slate-500 hover:text-ink" aria-label={hidden ? `Mostrar ${label}` : `Ocultar ${label}`} aria-pressed={hidden} title={hidden ? "Mostrar" : "Ocultar"}>
+            <EyeIcon off={hidden} />
+          </button>
+        )}
+      </div>
+      <span className={`num font-display text-2xl sm:text-[28px] font-bold truncate ${hidden ? "tracking-widest text-slate-400" : color}`}>{hidden ? "$ • • • • • •" : value}</span>
+      {hint && <span className="text-xs text-slate-600">{hidden ? "Oculto" : hint}</span>}
     </div>
   );
 }
