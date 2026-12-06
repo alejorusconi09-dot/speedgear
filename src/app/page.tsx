@@ -229,7 +229,7 @@ export default function Panel() {
           )}
         </Card>
 
-        <RealByProduct sales={inRange} products={products} params={params} invoices={invoices} />
+        <RealByProduct sales={inRange} products={products} params={params} invoices={invoices} fixed={fixedForPeriod} />
 
         <Imprevistos from={range.from} to={range.to} months={nMonths} title={period === "todo" ? "Gastos imprevistos" : `Gastos imprevistos (${formatDate(range.from)} al ${formatDate(range.to)})`} />
       </div>
