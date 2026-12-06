@@ -46,3 +46,7 @@ create table if not exists public.ml_tokens (
 );
 alter table public.ml_tokens enable row level security;
 -- Sin políticas: el navegador no puede leer ni escribir esta tabla.
+
+-- El servidor de la app (conexión con MercadoLibre) usa la service role para guardar tokens y ventas.
+grant usage on schema public to service_role;
+grant select, insert, update, delete on public.records, public.ml_tokens to service_role;
