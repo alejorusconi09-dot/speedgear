@@ -7,7 +7,7 @@ import { useData } from "@/components/DataProvider";
 import { Imprevistos } from "@/components/Imprevistos";
 import { RealByProduct } from "@/components/RealByProduct";
 import { Card, ChannelBadge, Empty, Kpi, PageHeader, Segmented } from "@/components/ui";
-import { businessExpenses, byMonth, cierreAds, cierreExpenses, unexpectedIn, unexpectedReserve, formatDate, mlResult, money, pct, periodRange, productCost, saleNet, summarize, type Period } from "@/lib/calc";
+import { businessExpenses, hourCost, byMonth, cierreAds, cierreExpenses, unexpectedIn, unexpectedReserve, formatDate, mlResult, money, pct, periodRange, productCost, saleNet, summarize, type Period } from "@/lib/calc";
 
 const ML = "#2563EB";
 const FUERA = "#EA580C";
@@ -36,6 +36,11 @@ export default function Panel() {
   const unexpected = unexpectedIn(expenses, range.from, range.to).reduce((a, e) => a + e.amount, 0);
   const overReserve = Math.max(0, unexpected - unexpectedReserve(expenses) * nMonths);
   const profit = sum.net - fixedForPeriod - invoices - overReserve;
+  // Impresión 3D: horas (ventas 3D a pedido + productos con horas cargadas) y luz.
+  const byId = new Map(products.map((p) => [p.id, p]));
+  const printHours = inRange.reduce((a, s) => a + (s.hours ?? 0) + (s.productId ? (byId.get(s.productId)?.printHours ?? 0) * s.qty : 0), 0);
+  const printSales = inRange.filter((s) => s.hours || (s.productId && byId.get(s.productId)?.printHours)).length;
+  const lightCost = printHours * hourCost(params);
   const ads = cierreAds(expenses, range.from, range.to);
   const mlSales = summarize(inRange.filter((s) => s.channel === "ml")).total;
 
@@ -107,6 +112,11 @@ export default function Panel() {
           <Kpi label="Ganancia sin publicidad" value={money(profit + ads)} hint="Lo que te hubiera quedado sin Ads (si vendías igual)" />
         </section>
       )}
+
+      <section aria-label="Impresión 3D" className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        <Kpi label="Horas de impresión" value={`${printHours.toLocaleString("es-AR", { maximumFractionDigits: 1 })} h`} hint={printSales ? `${printSales} ${printSales === 1 ? "venta" : "ventas"} con impresión 3D` : "Cargá las horas en las ventas 3D o en cada producto impreso"} />
+        <Kpi label="Gasto de luz de la impresora" value={money(lightCost)} hint={`${money(hourCost(params))} por hora · ${params.printerW ?? 95} W a ${money(params.kwh ?? 340)} el kWh`} />
+      </section>
 
       <section aria-label="Objetivo del mes" className="rounded-2xl bg-ink p-5 text-white flex flex-col gap-3.5">
         <div className="flex flex-wrap items-baseline justify-between gap-3">
